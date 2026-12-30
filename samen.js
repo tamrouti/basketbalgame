@@ -2,7 +2,7 @@
 // Samen spelen: een lobby, daarna een gezamenlijke competitie. De kamer bewaart de stand; de regels draaien in de browser.
 // Het onlinedeel bouwt voort op Mordaunted, met toestemming van de maker.
 const SAMEN = (() => {
-  const SERVER = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8792" : "", aan = /^https?:/.test(SERVER);
+  const SERVER = ["localhost", "127.0.0.1"].includes(location.hostname) ? "http://localhost:8792" : "https://basketbalgame.sheed.workers.dev", aan = /^https?:/.test(SERVER);
   let k = null, versie = 0, info = null, tekst = "", klok, slot = Promise.resolve(), fouten = 0, gemist = false;
   const MAKER = ` <span class="rol-label">Maker</span>`;
   const lijst = () => { try { return JSON.parse(localStorage.getItem("kamers") || "[]"); } catch { return []; } };
