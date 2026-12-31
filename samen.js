@@ -8,6 +8,8 @@ const SAMEN = (() => {
   const lijst = () => { try { return JSON.parse(localStorage.getItem("kamers") || "[]"); } catch { return []; } };
   const bewaarLijst = l => { try { localStorage.setItem("kamers", JSON.stringify(l)); } catch { meld("Je browser kan niets bewaren. Kopieer je persoonlijke link."); } };
   const onthoud = x => bewaarLijst([{...lijst().find(y => y.code === x.code), ...x}, ...lijst().filter(y => y.code !== x.code)].slice(0, 20));
+  const metWie = r => r.spelers.filter(s => s.nr !== r.nr).map(s => s.naam).join(", ");
+  const sinds = t => t ? `, begonnen ${new Date(t).toLocaleString("nl-NL", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})}` : "";
   const sid = () => "s" + k.code;
   async function kamer(pad, b, sleutel = k?.sleutel, wacht = 25000) {
     let r; try { r = await fetch(SERVER + "/kamers" + pad, {method: b ? "POST" : "GET", headers: {...(b ? {"Content-Type": "application/json"} : {}), ...(sleutel ? {Authorization: "Bearer " + sleutel} : {})}, body: b ? JSON.stringify(b) : undefined, signal: AbortSignal.timeout?.(wacht)}); }
@@ -20,7 +22,7 @@ const SAMEN = (() => {
   const beurt = f => { const p = slot.then(f); slot = p.catch(() => {}); return p; };
   const spelNu = () => api(`spel?id=${sid()}&nr_manager=${k.nr}`);
   async function haal() {
-    const r = await kamer(`/${k.code}?na=${versie}`); info = r;
+    const r = await kamer(`/${k.code}?na=${versie}`); info = r; const met = metWie(r); if (lijst().find(x => x.code === k.code)?.met !== met) onthoud({...k, met, sinds: r.gemaakt});
     if (r.data) { tekst = await pakUit(r.data); await DEEL("kamer_open", {id: sid(), tekst}); }
     const nieuw = r.versie !== versie; versie = r.versie; return nieuw;
   }
@@ -105,21 +107,35 @@ const SAMEN = (() => {
     return Promise.all(lijst().map(async x => {
       const basis = {code: x.code, maker: x.nr === 0};
       try {
-        const r = await kamer(`/${x.code}?na=${x.v || 0}`, null, x.sleutel), met = r.spelers.filter(s => s.nr !== r.nr).map(s => s.naam).join(", ");
+        const r = await kamer(`/${x.code}?na=${x.v || 0}`, null, x.sleutel), met = metWie(r); basis.sinds = r.gemaakt; if (r.gemaakt !== x.sinds || met !== x.met) bewaarLijst(lijst().map(y => y.code === x.code ? {...y, met, sinds: r.gemaakt} : y));
         if (!r.begonnen) return {...basis, met, team: r.spelers.find(s => s.nr === r.nr).team};
         let kort = x.kort;
-        if (r.data) { const i = "s" + x.code; if (x.code !== k?.code) await DEEL("kamer_open", {id: i, tekst: await pakUit(r.data)}); const b = await api(`spel?id=${i}&nr_manager=${r.nr}`), m = b.tussenstand.find(y => y.nr === r.nr), nu = b.fase === "draft" && b.draft.find(d => !d.wie);
+        if (r.data) { const i = "s" + x.code; const t = await pakUit(r.data); if (x.code !== k?.code) await DEEL("kamer_open", {id: i, tekst: t}); const b = await api(`spel?id=${i}&nr_manager=${r.nr}`), m = b.tussenstand.find(y => y.nr === r.nr), nu = b.fase === "draft" && b.draft.find(d => !d.wie);
           kort = {team: b.team, w: m.w, v: m.v, titels: m.titels, score: m.score, plek: m.plek, van: b.tussenstand.length, seizoenen: m.seizoenen, seizoen: b.seizoen, fase: b.fase, zet: !!b.ontslag || (nu ? nu.team === b.team : !b.klaar.includes(b.team))};
           bewaarLijst(lijst().map(y => y.code === x.code ? {...y, v: r.versie, kort} : y)); }
         return {...basis, met, ...kort};
-      } catch (f) { return {...basis, ...x.kort, zet: false, fout: f.status ? "Bestaat niet meer" : "Geen verbinding"}; }
+      } catch (f) { return {...basis, met: x.met, sinds: x.sinds, ...x.kort, zet: false, fout: f.status ? "Bestaat niet meer" : "Geen verbinding"}; }
     }));
   }
+  // Weg voor iedereen als je de maker bent; anders alleen van dit apparaat.
+  async function wis(code) {
+    const x = lijst().find(y => y.code === code); if (!x) return;
+    const los = () => { if (k?.code === code) sluit(); bewaarLijst(lijst().filter(y => y.code !== code)); };
+    if (x.nr === 0) { try { await kamer(`/${code}/verwijder`, {}, x.sleutel); } catch (f) { if (f.status !== 403 && f.status !== 404) throw f; } }
+    else if (x.bel) { try { const a = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (a) await kamer(`/${code}/bel`, {adres: a.endpoint, aan: false}, x.sleutel); } catch {} }
+    los();
+  }
+  async function wisInfo(code) {
+    const x = lijst().find(y => y.code === code); let met = x.met, begin = x.sinds, bestaat = true;
+    try { const r = await kamer(`/${code}?na=999999999`, null, x.sleutel); met = metWie(r); begin = r.gemaakt; } catch (f) { if (f.status === 403 || f.status === 404) bestaat = false; }
+    return {titel: `${x.kort ? T(x.kort.team).naam + ", " + x.kort.seizoen : "Competitie"} ${met ? "met " + met : ""}${sinds(begin)}`, maker: x.nr === 0, bestaat, met};
+  }
+  const kamerRijen = () => lijst().map(x => `<li class="rij"><span>${x.kort ? `${naam(x.kort.team)} <span class="zacht">${x.kort.seizoen}, plek ${x.kort.plek} van ${x.kort.van}</span>` : `Competitie ${esc(x.code.slice(0, 4))}`}${x.nr === 0 ? MAKER : ""}${x.met != null ? `<br><span class="zacht klein">Met ${esc(x.met || "nog niemand")}${sinds(x.sinds)}</span>` : ""}</span><span class="knoppen"><button class="klein" data-doe="wis" data-i="samen:${esc(x.code)}">Verwijder</button><button data-doe="kameropen" data-i="${esc(x.code)}">Openen</button></span></li>`).join("");
   return {
-    hulp: {kamer, pak, pakUit, kopieer}, eigen: () => eigen(k),
+    ververs: async () => { if (!lijst().length) return; await overzicht(); const u = $("#kamerlijst"); if (u && !k && !u.contains(document.activeElement)) u.innerHTML = kamerRijen(); }, wis, wisInfo, sinds, hulp: {kamer, pak, pakUit, kopieer}, eigen: () => eigen(k),
     beschikbaar: aan, get aan() { return !!k; }, get code() { return k?.code; }, maker: () => k?.nr === 0, overzicht, doe: doeSamen, sluit,
     vraag: () => k ? `&nr_manager=${k.nr}` : "",
-    kaart: () => !aan ? "" : `<section><h2>Samen spelen</h2><p>Speel met vrienden in dezelfde competitie, ieder met een eigen team. Je hoeft niet tegelijk online te zijn.</p>${lijst().length ? `<ul>${lijst().map(x => `<li class="rij"><span>${x.kort ? `${naam(x.kort.team)} <span class="zacht">${x.kort.seizoen}, plek ${x.kort.plek} van ${x.kort.van}</span>` : `Competitie ${esc(x.code.slice(0, 4))}`}${x.nr === 0 ? MAKER : ""}</span><button data-doe="kameropen" data-i="${esc(x.code)}">Openen</button></li>`).join("")}</ul>` : ""}${naamveld("kamernieuw", "Begin een competitie")}</section>` + (navigator.standalone ? `<section><h2>Heb je al een link?</h2><p>Plak je persoonlijke link om hier verder te spelen.</p><div class="keus" style="margin:0"><label>Link<input id="plaklink" autocomplete="off"></label><button class="hoofd" data-doe="plaklink">Open</button></div></section>` : ""),
+    kaart: () => !aan ? "" : `<section><h2>Samen spelen</h2><p>Speel met vrienden in dezelfde competitie, ieder met een eigen team. Je hoeft niet tegelijk online te zijn.</p>${lijst().length ? `<ul id="kamerlijst">${kamerRijen()}</ul>` : ""}${naamveld("kamernieuw", "Begin een competitie")}</section>` + (navigator.standalone ? `<section><h2>Heb je al een link?</h2><p>Plak je persoonlijke link om hier verder te spelen.</p><div class="keus" style="margin:0"><label>Link<input id="plaklink" autocomplete="off"></label><button class="hoofd" data-doe="plaklink">Open</button></div></section>` : ""),
     // een uitnodiging, je eigen link of een competitie waar je al in zit
     begin: async h => {
       const [code, nr, sleutel] = h.split("."); if (!aan || !/^[a-z2-9]{12}$/.test(code)) return false;

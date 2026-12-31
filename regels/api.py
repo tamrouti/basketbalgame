@@ -62,6 +62,12 @@ def doe(actie, b):
         bewaar(sid, spel.nieuw(b.get("team")))
         return {"id": sid}
     sid = b.get("id")
+    if actie == "wis":
+        if not os.path.exists(pad(sid)):
+            raise spel.Fout("Dit spel bestaat niet meer.")
+        os.remove(pad(sid))
+        CACHE.pop(sid, None)
+        return {}
     g = laad(sid)
     t = b.get("team")
     uit = {}

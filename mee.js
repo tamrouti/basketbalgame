@@ -85,6 +85,8 @@ const MEE = (() => {
     return `<svg viewBox="-4 -4 ${N + 8} ${N + 8}" role="img" aria-label="QR-code met je persoonlijke link" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${N + 8}" height="${N + 8}" fill="#fff"/><path fill="#000" d="${m.flatMap((r, y) => r.map((v, x) => v ? `M${x} ${y}h1v1h-1z` : "")).join("")}"/></svg>`;
   }
   return {
+    // ook de kopie online; lukt dat niet, dan blijft alles staan
+    wis: i => beurt(async () => { const e = van(i); if (!e) return; clearTimeout(klok); try { await kamer(`/${e.code}/verwijder`, {}, e.sleutel, WACHT); } catch (f) { if (!weg(f)) throw f; } los(e.code); }),
     heeft: i => !!van(i), haal, doe, qr,
     begin: async h => {
       const [code, sleutel] = h.split("."); if (!SAMEN.beschikbaar || !/^[a-z2-9]{12}$/.test(code) || !/^[a-z2-9]{24}$/.test(sleutel || "")) { meld("Deze link klopt niet."); return ""; }
