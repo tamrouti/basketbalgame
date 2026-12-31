@@ -35,12 +35,14 @@ async function api(p, b) {
   const r = await fetch("/api/" + p, b ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(b)} : {});
   const j = await r.json(); if (!r.ok) throw new Error(j.fout || "Er ging iets mis."); return j;
 }
-const doe = async (p, b = {}) => { const j = await (window.SAMEN?.aan ? SAMEN.doe : api)(p, {id, team: S.team, ...b}); if (j.spel) { S = j.spel; zk.uit = null; } return j; };
+const doe = async (p, b = {}) => { const j = await (window.SAMEN?.aan ? SAMEN.doe : window.MEE?.heeft(id) ? MEE.doe : api)(p, {id, team: S.team, ...b}); if (j.spel) { S = j.spel; zk.uit = null; } return j; };
 
 async function start() {
   V = await api("vast");
   id = location.hash.slice(1);
   if (id.startsWith("samen=")) { const h = id.slice(6); id = ""; if (window.SAMEN && await SAMEN.begin(h)) return; }
+  if (id.startsWith("solo=")) { const h = id.slice(5); id = window.MEE ? await MEE.begin(h) : ""; history.replaceState(null, "", "#" + id); }
+  else if (id && window.MEE) { const r = await MEE.haal(id); if (r.id !== id) history.replaceState(null, "", "#" + r.id); id = r.id; if (r.m) meld(r.m); }
   if (id) try { S = await api("spel?id=" + encodeURIComponent(id)); } catch { id = ""; }
   id ? teken() : kiezen();
 }
@@ -50,7 +52,7 @@ async function kiezen() {
   $("#menu").innerHTML = ""; kleur("#0a4f7a", "#f2b632");
   $("#kop").innerHTML = `<div class="kop"><div><h1>Basketbalgame</h1><p>Kies een team en bouw jaren door.</p></div></div>`; topbalk(); voet();
   const rij = V.startteams, later = Object.keys(V.teams).filter(t => !rij.includes(t)).sort((a, b) => V.aanzien[a] - V.aanzien[b]);
-  main.innerHTML = (l.length ? `<section><h2>Verder spelen</h2><ul>${l.map(x => `<li class="rij"><span>${naam(x.team)} <span class="zacht">${x.jaar}-${String(x.jaar + 1).slice(2)}, ${x.w}–${x.v}${x.titels ? `, ${x.titels}× kampioen` : ""}</span></span><button data-doe="open" data-i="${esc(x.id)}">Openen</button></li>`).join("")}</ul></section>` : "") + (window.SAMEN?.kaart() || "") +
+  main.innerHTML = (l.length ? `<section><h2>Verder spelen</h2><ul>${l.map(x => `<li class="rij"><span>${naam(x.team)} <span class="zacht">${x.jaar}-${String(x.jaar + 1).slice(2)}, ${x.w}–${x.v}${x.titels ? `, ${x.titels}× kampioen` : ""}</span></span><span class="knoppen">${window.MEE?.knop(x.id) || ""}<button data-doe="open" data-i="${esc(x.id)}">Openen</button></span></li>`).join("")}</ul></section>` : "") + (window.SAMEN?.kaart() || "") +
     `<section><h2>${window.SAMEN?.beschikbaar ? "Alleen spelen" : "Nieuwe loopbaan"}</h2><p class="zacht">Je begint in 2026-27 met echte rosters, cijfers en leeftijden, tot en met ${new Date(V.tot + "T12:00").toLocaleDateString("nl-NL", {day: "numeric", month: "long", year: "numeric"})}. Salarissen en toekomstige draftspelers zijn verzonnen.${V.fictief ? " De namen van spelers en clubs zijn licht aangepast." : ""} Als nieuwe manager begin je bij een klein team. Bouw een naam op, dan willen grotere teams je hebben.</p>
     <div class="teams">${rij.map(t => teamkeuze("nieuw", t, `Aanzien ${V.aanzien[t]} · markt ${ster(V.grootte[t])}`)).join("")}</div><details class="meerregels"><summary>Teams die je later kunt verdienen</summary><div class="teams">${later.map(t => teamkeuze("", t, `Aanzien ${V.aanzien[t]} · markt ${ster(V.grootte[t])}`, "disabled")).join("")}</div></details></div></section>`;
 }
@@ -77,7 +79,7 @@ let laatst = {};
 const ikNaam = () => { if (S && window.SAMEN?.aan) return S.managers[S.team].naam; try { return localStorage.getItem("naam") || V.manager; } catch { return V.manager; } };
 function topbalk() {
   const k = (doe, n, i = "") => `<button data-doe="${doe}" data-i="${i}">${n}</button>`, stap = !S || S.ontslag ? "" : window.SAMEN?.aan ? SAMEN.meer() : S.fase === "seizoen" ? k("speel", "Speel tot de play-offs", "einde") : S.fase === "playoffs" ? k("speel", "Speel tot de finale klaar is", "einde") : "";
-  $("#top").innerHTML = `<div><details class="meer"><summary aria-label="Menu" title="Menu"><i></i></summary><div>${stap}${k("weg", S ? "Andere spellen" : "Naar het begin")}${k("ik", "Mijn pagina")}${k("uitleg", "Uitleg")}${k("thema", "Thema")}${k("versies", "Wat is nieuw")}</div></details><span class="merk">Basketbalgame</span><button class="ikke" data-doe="ik">${window.SAMEN?.maker() ? `<span class="rol-label">Maker</span>` : ""}<span>${esc(ikNaam())}</span></button></div>`;
+  $("#top").innerHTML = `<div><details class="meer"><summary aria-label="Menu" title="Menu"><i></i></summary><div>${stap}${S && window.MEE && !SAMEN.aan ? MEE.knop() : ""}${k("weg", S ? "Andere spellen" : "Naar het begin")}${k("ik", "Mijn pagina")}${k("uitleg", "Uitleg")}${k("thema", "Thema")}${k("versies", "Wat is nieuw")}</div></details><span class="merk">Basketbalgame</span><button class="ikke" data-doe="ik">${window.SAMEN?.maker() ? `<span class="rol-label">Maker</span>` : ""}<span>${esc(ikNaam())}</span></button></div>`;
 }
 const RONDE = ["", "eerste ronde", "tweede ronde", "conferentiefinale", "finale"];
 // wat er gebeurt als je drukt: staat als tweede regel op de knop
@@ -182,7 +184,7 @@ function ikBlad() {
   const rij = x => `<tr class="${x.samen ? x.code === window.SAMEN?.code ? "ik" : "" : x.id === id ? "ik" : ""}"><td class="l">${x.team ? naam(x.team) : "Nog geen team"}${x.samen ? ` <span class="rol-label ${x.maker ? "" : "stil"}">${x.maker ? "Maker" : "Deelnemer"}</span>` : ""}<br><span class="zacht klein">${x.samen ? `Met ${esc(x.met || "nog niemand")}` : "Alleen"}</span><span class="smal klein"><br>${x.zet ? "<b>Jij bent aan zet</b>" : x.fase ? `${x.seizoen}, ${FASE[x.fase].toLowerCase()}` : "Wacht op de start"}</span></td><td class="l breed">${x.fout ? esc(x.fout) : x.fase ? `${x.seizoen}<br><span class="zacht klein">${FASE[x.fase]}</span>` : "Wacht op de start"}${x.zet ? `<br><b class="klein">Jij bent aan zet</b>` : ""}</td><td class="breed">${x.w == null ? "–" : `${x.w}–${x.v}`}</td><td class="breed">${x.titels ?? "–"}</td><td><b>${x.score ?? "–"}</b></td><td class="breed">${x.plek ? `${x.plek} van ${x.van}` : "–"}</td><td><button class="klein" data-doe="${x.samen ? "kameropen" : "open"}" data-i="${esc(x.samen ? x.code : x.id)}">Openen</button></td></tr>`;
   return `<section id="mijnpagina"><h2>${esc(ikNaam())}</h2>${mijn ? tegels([["Spellen", alle.length], ["Seizoenen", som("seizoenen")], ["Titels", som("titels")], ["Score, alles samen", som("score")]]) : `<p role="status">Je spellen worden opgehaald.</p>`}</section>
     ${mijn ? `<section><h2>Je spellen</h2>${alle.length ? `<div class="rol"><table><thead><tr><th class="l">Team</th><th class="l breed">Seizoen</th><th class="breed">W–L</th><th class="breed">Titels</th><th>Score</th><th class="breed">Plek</th><th></th></tr></thead><tbody>${alle.map(rij).join("")}</tbody></table></div>` : `<p>Je hebt nog geen spellen.</p>`}<div class="knoppen" style="margin-top:14px"><button data-doe="weg">Nieuw spel</button></div></section>` : ""}
-    ${S && window.SAMEN?.aan ? SAMEN.toegang() : ""}
+    ${window.MEE?.kaart() || ""}${S && window.SAMEN?.aan ? SAMEN.toegang() : ""}
     <section><h2>Instellingen</h2><div class="keus" style="margin:0"><label>Je naam<input data-ikke maxlength="24" autocomplete="nickname" value="${esc(n)}" placeholder="${esc(V.manager)}"></label><label>Thema<button data-doe="thema" style="text-align:left">${THEMAS[document.documentElement.dataset.thema]?.[0] || "Kies een thema"}</button></label></div><p class="zacht klein" style="margin:12px 0 0">${window.SAMEN?.beschikbaar ? "Een nieuwe naam geldt voor competities waar je hierna aan begint. " : ""}Naam en thema worden op dit apparaat bewaard.</p></section>`;
 }
 
@@ -407,7 +409,7 @@ async function speel(tot) {
   if (tot === "duel" && S.gespeeld.length > voor) await toonDuel(S.gespeeld[0].nr, false);
 }
 const acties = {
-  tab: i => { $("#melding").classList.remove("toon"); tab = i; concept = {}; teken(); if (i === "ruilen") peil(); scrollTo(0, 0); }, open: async i => { S = await api("spel?id=" + i); id = i; history.replaceState(null, "", "#" + i); tab = "vandaag"; laatst = {}; teken(); },
+  tab: i => { $("#melding").classList.remove("toon"); tab = i; concept = {}; teken(); if (i === "ruilen") peil(); scrollTo(0, 0); }, open: async i => { if (window.MEE) { const r = await MEE.haal(i); i = r.id; if (r.m) meld(r.m); } S = await api("spel?id=" + i); id = i; history.replaceState(null, "", "#" + i); tab = "vandaag"; laatst = {}; teken(); },
   nieuw: async i => { const r = await api("nieuw", {team: i}); await acties.open(r.id); scrollTo(0, 0); }, weg: async () => { id = ""; history.replaceState(null, "", "#"); await kiezen(); scrollTo(0, 0); },
   speel, speler: toonSpeler, duel: i => toonDuel(i, false), live: i => toonDuel(i, true), sluit: () => venster.close(),
   naarzomer: () => naar("naarzomer", {}, "vandaag"), draftstart: () => naar("draft", {}, "draft"), draftstaf: () => naar("draft", {alles: true}, "vandaag"),

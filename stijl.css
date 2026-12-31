@@ -137,3 +137,5 @@ button.tweeregels{display:inline-flex;flex-direction:column;align-items:flex-sta
 .sterren{letter-spacing:1px;white-space:nowrap}.sterren i{opacity:.25;font-style:normal}
 .ultimatum{border-left:4px solid var(--fout)}
 :is(.koersen,[role=group]) button[aria-pressed=true]{background:var(--bal);color:var(--op);border-color:var(--bal)}
+.qr{max-width:230px;margin:12px auto}.qr svg{display:block;width:100%;border-radius:8px}
+.rij>.knoppen{margin:0;justify-content:flex-end}

@@ -25,6 +25,8 @@ def vraag(p, b):
             api.kamer_open(d["id"], d["tekst"]); uit = {}
         elif naam == "kamer_nieuw":
             api.kamer_nieuw(d["id"], d["managers"]); uit = {"tekst": api.kamer_tekst(d["id"])}
+        elif naam == "inlezen":
+            api.inlezen(d["id"], d["tekst"]); uit = {}
         elif naam == "kamer_tekst":
             uit = api.kamer_tekst(d["id"])
         else:

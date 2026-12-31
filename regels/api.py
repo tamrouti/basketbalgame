@@ -125,8 +125,13 @@ def kamer_nieuw(sid, managers):
     CACHE[sid] = spel.nieuw(None, samen=managers)
 
 
+def inlezen(sid, tekst):
+    """Een loopbaan van een ander apparaat, die deze map voortaan ook bewaart."""
+    bewaar(sid, spel.bijwerken(json.loads(tekst)))
+
+
 def kamer_tekst(sid):
-    return json.dumps(CACHE[sid], ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(laad(sid), ensure_ascii=False, separators=(",", ":"))
 
 
 def lees(p, w):

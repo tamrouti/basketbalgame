@@ -9,8 +9,8 @@ const SAMEN = (() => {
   const bewaarLijst = l => { try { localStorage.setItem("kamers", JSON.stringify(l)); } catch { meld("Je browser kan niets bewaren. Kopieer je persoonlijke link."); } };
   const onthoud = x => bewaarLijst([{...lijst().find(y => y.code === x.code), ...x}, ...lijst().filter(y => y.code !== x.code)].slice(0, 20));
   const sid = () => "s" + k.code;
-  async function kamer(pad, b, sleutel = k?.sleutel) {
-    let r; try { r = await fetch(SERVER + "/kamers" + pad, {method: b ? "POST" : "GET", headers: {...(b ? {"Content-Type": "application/json"} : {}), ...(sleutel ? {Authorization: "Bearer " + sleutel} : {})}, body: b ? JSON.stringify(b) : undefined}); }
+  async function kamer(pad, b, sleutel = k?.sleutel, wacht = 25000) {
+    let r; try { r = await fetch(SERVER + "/kamers" + pad, {method: b ? "POST" : "GET", headers: {...(b ? {"Content-Type": "application/json"} : {}), ...(sleutel ? {Authorization: "Bearer " + sleutel} : {})}, body: b ? JSON.stringify(b) : undefined, signal: AbortSignal.timeout?.(wacht)}); }
     catch { throw new Error("Geen verbinding met de competitie. Probeer het zo nog eens."); }
     const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.fout || "Er ging iets mis."), {status: r.status}); return j;
   }
@@ -75,7 +75,6 @@ const SAMEN = (() => {
     kamerteam: async t => { await beurt(async () => { info = await kamer(`/${k.code}/team`, {team: t}); versie = info.versie; }); lobby(); },
     kamerweg: async nr => { await beurt(async () => { info = await kamer(`/${k.code}/weg`, {nr: +nr}); versie = info.versie; }); lobby(); },
     kamerdeel: () => kopieer(link(k.code), "De link is gekopieerd."),
-    kamereigen: () => kopieer(eigen(k), "Je persoonlijke link is gekopieerd. Bewaar hem en deel hem niet."),
     kamersleutel: async nr => { const s = info.spelers.find(s => s.nr === +nr); if (!confirm(`Een nieuwe link voor ${s.naam} maken? De oude toegang werkt dan niet meer.`)) return; const r = await kamer(`/${k.code}/sleutel`, {nr: +nr}); await kopieer(eigen(r), `De nieuwe link voor ${s.naam} is gekopieerd.`); },
     kamerstart: async () => { await beurt(async () => {
       await haal(); if (info.spelers.length < 2 || info.spelers.some(s => !s.team)) throw new Error("Iedereen moet eerst een team kiezen.");
@@ -104,6 +103,7 @@ const SAMEN = (() => {
     }));
   }
   return {
+    hulp: {kamer, pak, pakUit, kopieer}, eigen: () => eigen(k),
     beschikbaar: aan, get aan() { return !!k; }, get code() { return k?.code; }, maker: () => k?.nr === 0, overzicht, doe: doeSamen, sluit,
     vraag: () => k ? `&nr_manager=${k.nr}` : "",
     kaart: () => !aan ? "" : `<section><h2>Samen spelen</h2><p>Speel met vrienden in dezelfde competitie, ieder met een eigen team. Je hoeft niet tegelijk online te zijn.</p>${lijst().length ? `<ul>${lijst().map(x => `<li class="rij"><span>${x.kort ? `${naam(x.kort.team)} <span class="zacht">${x.kort.seizoen}, plek ${x.kort.plek} van ${x.kort.van}</span>` : `Competitie ${esc(x.code.slice(0, 4))}`}${x.nr === 0 ? MAKER : ""}</span><button data-doe="kameropen" data-i="${esc(x.code)}">Openen</button></li>`).join("")}</ul>` : ""}${naamveld("kamernieuw", "Begin een competitie")}</section>`,
@@ -123,7 +123,7 @@ const SAMEN = (() => {
       const ik = S.klaar.includes(S.team);
       return ik ? `<button data-doe="nietklaar">Toch nog niet klaar</button>` : `<button class="hoofd tweeregels" data-doe="klaar"><span>${{klaar: "Klaar voor de zomer", zomer: S.ronde < 4 ? "Klaar met deze ronde" : "Klaar voor het seizoen"}[S.fase] || "Klaar om te spelen"}</span><small>${straks(S.fase === "zomer" ? (S.ronde < 4 ? "ronde" : "begin") : "verder")}</small></button>`;
     },
-    meer: () => (k.nr === 0 && !S.ontslag ? `<button data-doe="nietwachten">Niet langer wachten</button>` : "") + `<button data-doe="kamereigen">Mijn persoonlijke link</button>`,
+    meer: () => (k.nr === 0 && !S.ontslag ? `<button data-doe="nietwachten">Niet langer wachten</button>` : "") + `<button data-doe="verderop">Verder op een ander apparaat</button>`,
     // de rij met deelnemers: links jouw knop, daarnaast wie waar staat; op Overzicht de volledige tussenstand
     balk: () => {
       const nu = S.fase === "draft" && S.draft.find(d => !d.wie), l = S.tussenstand, rest = l.filter(x => !S.klaar.includes(x.team) && x.team !== S.team).map(x => x.naam), en = rest.join(" en "), draft = S.fase === "draft";
