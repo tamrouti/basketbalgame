@@ -144,7 +144,7 @@ const SAMEN = (() => {
       if (al) { await open(al); return true; }
       let u; try { u = await kamer(`/${code}/uitnodiging`, null, ""); } catch (f) { meld(f.message); return false; }
       kop("Samen spelen", "Je bent uitgenodigd."); const dicht = u.begonnen || u.vol;
-      main.innerHTML = `<section><h2>${esc(u.gastheer)} nodigt je uit</h2><p>${dicht ? (u.begonnen ? "Deze competitie is al begonnen. Er kan niemand meer bij." : "Deze competitie is vol.") : `Doe mee aan een basketbalcompetitie, ieder met een eigen team. ${u.namen.length > 1 ? "Nu doen mee: " + esc(u.namen.join(", ")) + "." : ""}`}</p>${dicht ? `<p>Speelde je al mee op een ander apparaat? Dan kun je er weer in. Open de game in de browser waarin je begon, of open je persoonlijke link. Lukt dat niet, vraag ${esc(u.gastheer)} dan om een nieuwe link: die maak je als maker op <i>Mijn pagina</i>, bij <i>Beheer van deze competitie</i>.</p>` : naamveld("kamermee", "Doe mee", code)}</section>`; return true;
+      main.innerHTML = `<section><h2>${esc(u.gastheer)} nodigt je uit</h2><p>${dicht ? (u.begonnen ? "Deze competitie is al begonnen. Er kan niemand meer bij." : "Deze competitie is vol.") : `Doe mee aan een basketbalcompetitie, ieder met een eigen team. ${u.namen.length > 1 ? "Nu doen mee: " + esc(u.namen.join(", ")) + "." : ""}`}</p>${dicht ? `<p>Speelde je al mee op een ander apparaat? Dan kun je er weer in. Open de game in de browser waarin je begon, of open je persoonlijke link. Lukt dat niet, vraag ${esc(u.gastheer)} dan om een nieuwe link: die maakt de maker op <i>Mijn pagina</i>, bij <i>Beheer van deze competitie</i>.</p>` : naamveld("kamermee", "Doe mee", code)}</section>`; return true;
     },
     knoppen: () => {
       if (S.ontslag) return "";

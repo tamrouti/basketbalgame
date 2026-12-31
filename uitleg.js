@@ -159,3 +159,19 @@ function merk() {
   document.querySelectorAll("th:not([data-m])").forEach(h => { h.dataset.m = 1; const k = KOLOM[h.textContent]; if (k) h.innerHTML = `<span class="u" tabindex="0" data-u="${k}">${h.innerHTML}</span>`; });
 }
 new MutationObserver(merk).observe(document.body, {childList: true, subtree: true});
+
+// de korte uitleg voor een nieuwe speler: komt bij elk bezoek terug tot je op de knop drukt
+function kennismaken() {
+  try { if (localStorage.getItem("speluitleg")) return; } catch {}
+  if (venster.open) return;
+  const samen = window.SAMEN?.beschikbaar;
+  venster.innerHTML = `<h2 tabindex="-1" autofocus style="outline:0">Zo werkt het</h2><p>Je bent manager van een basketbalteam, jaren achter elkaar. Jij kiest de koers; de wedstrijden spelen zichzelf.</p><ol class="punten stappen">
+    <li><b>Spreek een doel af.</b> Bij <i>Board</i> kies je hoe hoog je inzet. Dat bepaalt ook je budget.</li>
+    <li><b>Kies hoe je speelt en traint.</b> Bij <i>Team</i> staan je speelplan en je training.</li>
+    <li><b>Maak je team beter.</b> Bij <i>Front office</i> doe je trades, contracten en scouting.</li>
+    <li><b>Druk op <i>Verder</i>.</b> Op de knop staat tot welk moment je speelt.${samen ? " Speel je samen, dan heet de knop <i>Klaar</i>: de competitie gaat verder zodra iedereen klaar is." : ""}</li>
+    <li><b>Bouw in de zomer.</b> Dan zijn de draft en de contracten, en hoor je wat het bestuur vindt.</li></ol>
+    <p>Weinig tijd? Je assistent bepaalt de opstelling, dus je kunt meteen beginnen. Meer lees je bij <i>Uitleg</i>, in het menu linksboven.</p>
+    <div class="knoppen"><button class="hoofd" data-doe="begrepen">Aan de slag</button></div>`;
+  venster.showModal(); venster.querySelector("h2").focus({preventScroll: true}); venster.scrollTop = 0;
+}

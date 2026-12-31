@@ -155,3 +155,4 @@ select{appearance:none;-webkit-appearance:none;padding-right:30px;background-ima
 .lijst tr.ik td,.lijst tr.ik td.l{background:none}
 .bod{color:var(--fout);font-weight:500}
 .knoppen [data-doe=wis]{order:1}
+dialog .stappen{list-style:decimal}dialog .stappen li{padding:5px 0}

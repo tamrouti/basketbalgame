@@ -439,7 +439,7 @@ async function speel(tot) {
 const acties = {
   tab: i => { $("#melding").classList.remove("toon"); tab = i; concept = {}; teken(); if (i === "ruilen") peil(); scrollTo(0, 0); }, open: async i => { if (window.MEE) { const r = await MEE.haal(i); i = r.id; if (r.m) meld(r.m); } S = await api("spel?id=" + i); id = i; history.replaceState(null, "", "#" + i); tab = "vandaag"; laatst = {}; teken(); },
   nieuw: async i => { const r = await api("nieuw", {team: i}); await acties.open(r.id); scrollTo(0, 0); }, weg: async () => { id = ""; history.replaceState(null, "", "#"); await kiezen(); scrollTo(0, 0); },
-  speel, speler: toonSpeler, duel: i => toonDuel(i, false), live: i => toonDuel(i, true), sluit: () => venster.close(),
+  speel, speler: toonSpeler, duel: i => toonDuel(i, false), live: i => toonDuel(i, true), sluit: () => venster.close(), begrepen: () => { try { localStorage.setItem("speluitleg", "1"); } catch {} venster.close(); },
   naarzomer: () => naar("naarzomer", {}, "vandaag"), draftstart: () => naar("draft", {}, "draft"), draftstaf: () => naar("draft", {alles: true}, "vandaag"),
   draftkies: async i => { const n = P(i).naam; await naar("draft", {speler: i}, S.fase === "draft" ? "draft" : "vandaag"); if (S.fase !== "draft") { tab = "vandaag"; teken(); } meld(n + " is van jou."); },
   zomer: () => naar("zomer"), begin: () => naar("begin", {}, "vandaag"), baan: i => naar("baan", {nieuw: i}, "vandaag"),
@@ -514,4 +514,4 @@ document.addEventListener("change", async e => {
     else if ("ikke" in d) { const n = x.value.trim().slice(0, 24); try { n ? localStorage.setItem("naam", n) : localStorage.removeItem("naam"); meld("Je naam is bewaard."); } catch { meld("Je browser kan je naam niet bewaren."); } topbalk(); }
   } catch (f) { meld(f.message, "", true); if (S) teken(); }
 });
-window.addEventListener("load", () => start().catch(e => { main.textContent = (window.DEEL ? "" : "De server is niet bereikbaar. ") + e.message; }));
+window.addEventListener("load", () => start().then(kennismaken).catch(e => { main.textContent = (window.DEEL ? "" : "De server is niet bereikbaar. ") + e.message; }));
