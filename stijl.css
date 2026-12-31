@@ -153,3 +153,4 @@ select{appearance:none;-webkit-appearance:none;padding-right:30px;background-ima
 .nieuws li>.zacht{padding-top:1px}@media(max-width:600px){.lijst td.breed{display:none}}
 .lijst tr.cap{display:flex}
 .lijst tr.ik td,.lijst tr.ik td.l{background:none}
+.bod{color:var(--fout);font-weight:500}

@@ -4,7 +4,7 @@ Zichtbaar is wat in het echt ook zichtbaar is: cijfers, leeftijd, lengte. Onzeke
 hoe ver een speler nog groeit en hoe goed een systeem hem ligt. Scouten maakt dat duidelijker.
 """
 import random
-from basis import LG, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, meld, ruis, uit_cijfers, waarde
+from basis import LG, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, meld, ruis, uit_cijfers, waarde, zeven
 import bestuur
 from plannen import AANVAL, VERD, aanleg, SAMENSPEL
 
@@ -137,6 +137,9 @@ def ijk(g):
     return uit
 
 
+INGESLEPEN = (40, 60, 80)                       # hoever een systeem komt met 0, 1 of 2 trainingspunten; met 3 of meer is er geen grens
+
+
 def week(g):
     """Elke zeven dagen: systemen slijten in, routines groeien, scouts leren bij."""
     for t in TEAMS:
@@ -146,7 +149,8 @@ def week(g):
                 f = k.get(n, 10)
                 if n in pl[groep]:
                     x = (1 + .75 * tr[groep]) * (1 + .25 * ro.get("video", 0) / 100) / len(pl[groep]) ** .7 * SAMENSPEL[pl["rotatie"]]
-                    k[n] = round(min(100, f + x * (1 - f / 108)), 2)
+                    top = INGESLEPEN[tr[groep]] if zeven(g) and t in g["managers"] and tr[groep] < 3 else 100
+                    k[n] = round(min(top, f + x * (1 - f / 108)) if f <= top else max(top, f - 2.5), 2)
                 else:
                     k[n] = round(max(10, f - .5), 2)
         for r in list(ro):

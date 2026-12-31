@@ -4,7 +4,7 @@ Voorbereid op samen spelen: `managers` kan meer teams bevatten, elke handeling n
 en een speeldag gaat pas door als alle managers klaar zijn.
 """
 import datetime, random
-from basis import (D, LG, MAXIMAAL, MINIMAAL, MINUTEN, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, posities, seizoen,
+from basis import (D, LG, MAXIMAAL, MINIMAAL, MINUTEN, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, posities, seizoen, zeven,
                    start, ruis, waarde)
 import bestuur
 import jaren, ontwikkel, plannen
@@ -80,7 +80,7 @@ def nieuw(team, naam=MANAGER, zaad=None, samen=None):
     g = {"zaad": zaad, "dag": 0, "fase": "seizoen", "managers": managers, "klaar": [], "ontslag": {}, "voorstel": [], "staf_draft": [],
          "selectie": sel, "vrij": [s["id"] for s in D["spelers"] if s["id"] not in bezet], "volgorde": {},
          "schema": _schema(random.Random(zaad)), "stand": _lege_stand(), "stat": {}, "blessure": {}, "duels": {}, "vandaag": [],
-         "nieuws": [], "series": [], "ronde": 0, "kampioen": None, "verslag": {}}
+         "nieuws": [], "series": [], "ronde": 0, "kampioen": None, "verslag": {}, "regels": 7}
     opzetten(g)
     for t in managers:
         meld(g, f"Welkom bij de {TEAMS[t]['naam']}. Kies je koers, je speelplan en je training, en speel dan verder.", "", t)
@@ -463,7 +463,7 @@ def _duel(g, rng, a, b, po=False):
             if st["pts"] >= 47:
                 liga(g, f"{g['sp'][i]['naam']} scoort {st['pts']} punten voor de {TEAMS[t]['naam']} tegen de {TEAMS[b if t == a else a]['naam']}.", "topspelers")
             kans = (1 - .09 * (g["training"][t]["conditie"] - 2)) * (1 - .3 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 29) * .05)
-            g["moe"][i] = round(min(100, g["moe"].get(i, 0) + .55 * max(0, st["min"] - 24) * (1 - .06 * (g["training"][t]["conditie"] - 2))
+            g["moe"][i] = round(min(100, g["moe"].get(i, 0) + .55 * max(0, st["min"] - 24) * (1 - .06 * (g["training"][t]["conditie"] - 2)) * (1 + (.06 * max(0, g["training"][t]["individu"] - 2) if zeven(g) else 0))
                                     * (1 - .15 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 30) * .04)), 1)
             if rng.random() < .0045 * st["min"] / 24 * kans * max(.6, 1 + .015 * (g["moe"][i] - plannen.NORMAAL)):
                 n = min(90, int(rng.expovariate(1 / 10) * (1 - .1 * (g["staf"][t]["medisch"] - 3))) + 2)
@@ -567,10 +567,10 @@ def niet_wachten(g, t):
         else:
             jaren.draft(g, t)
         return ""
-    if g["fase"] == "zomer" and g["ronde"] >= 4:
+    if g["fase"] == "zomer":
         for m in g["managers"]:
             if m != t and m not in g["klaar"]:
-                jaren.staf_regelt(g, m)
+                (jaren.staf_regelt if g["ronde"] >= 4 else jaren.staf_houdt)(g, m)
     g["klaar"] = [m for m in g["managers"] if m != t]
     return verder(g, t)
 
@@ -627,6 +627,7 @@ def begin_seizoen(g, t):
     rng = random.Random(f"{g['zaad']}-{g['jaar']}")
     g.update(dag=0, fase="seizoen", ronde=0, klaar=[], aflopend={}, stand=_lege_stand(), stat={}, blessure={}, duels={}, vandaag=[], series=[],
              moe={}, kampioen=None, verslag={}, voorstel=[], tot={}, schema=_schema(rng), draft=[], lichting=jaren.lichting(g, rng))
+    g["regels"], g["bod"] = 7, {}
     g["picks"] += [[g["jaar"] + 3, r, x, x] for r in (1, 2) for x in TEAMS]
     for x in TEAMS:
         nieuw_ = [i for i in g["selectie"][x] if not g["sp"][i]["loop"] or g["sp"][i]["loop"][-1][1] != x]
@@ -651,6 +652,7 @@ def begin_seizoen(g, t):
     bestuur.begin(g)
 
 
+STOPS = {31: "eerste ontwikkelverslag", bestuur.KERST: "oordeel van het bestuur", DEADLINE - 4: "oordeel van het bestuur, vlak voor de trade deadline"}
 RONDEN = {31: .1, 62: .1, 93: .1, 124: .1, 150: .1}   # speeldag: deel van de jaargroei
 
 
@@ -705,11 +707,11 @@ def speel(g, t, tot="verder", op=None):
         zwaar = len(g["managers"]) == 1 and [i for i in g["blessure"] if i in kern and i not in ziek and g["blessure"][i] >= 15]
         if zwaar:
             return f"{g['sp'][zwaar[0]]['naam']} is langer geblesseerd."
-        if g["fase"] == "seizoen" and g["dag"] in RONDEN:
+        if g["fase"] == "seizoen" and g["dag"] in (31, bestuur.KERST):
             return "Het bestuur stelt een ultimatum." if g["dag"] == bestuur.KERST and any(b["ultimatum"] for b in g["bestuur"].values()) else "Oordeel van het bestuur, en een ontwikkelverslag." if g["dag"] == bestuur.KERST else "Je trainers hebben een ontwikkelverslag."
         if g["fase"] == "seizoen" and g["dag"] == DEADLINE - 4:
             return "Oordeel van het bestuur. Nog vijf dagen tot de trade deadline."
-        if g["ronde"] != ronde:
+        if g["ronde"] != ronde and (g["fase"] != "playoffs" or any(m in (s["a"], s["b"]) for m in g["managers"] for s in g["series"][-1])):
             return "De ronde is klaar."
         if len(g["managers"]) > 1 and g["fase"] == "seizoen" and g["dag"] % 14 == 0:
             return "Twee weken gespeeld."
@@ -721,7 +723,7 @@ def halte(g, t):
     if g["fase"] != "seizoen":
         return None
     eind = len(g["schema"])
-    stops = [(d, "oordeel van het bestuur" if d == bestuur.KERST else "ontwikkelverslag") for d in RONDEN if d < eind] + [(DEADLINE - 4, "oordeel van het bestuur, vlak voor de trade deadline"), (eind, "start van de play-offs")]
+    stops = [*STOPS.items(), (eind, "start van de play-offs")]
     if len(g["managers"]) > 1:
         stops += [(d, "twee weken verder") for d in range(14, eind, 14)]
     dag, waarom = min((s for s in stops if s[0] > g["dag"]), key=lambda s: s[0])
@@ -807,7 +809,7 @@ def beeld(g, t):
             "komend": volgende_duels(g, t), "halte": halte(g, t), "oost": ranglijst(g, "Oost"), "west": ranglijst(g, "West"),
             "gespeeld": [{k: d[k] for k in ("nr", "thuis", "uit", "s", "dag", "po")} for d in list(g["duels"].values())[::-1] if not samen or t in (d["thuis"], d["uit"])],
             "minuten": (plannen.SCHEMA_PO if g["fase"] == "playoffs" else plannen.SCHEMA)[g["plan"][t]["rotatie"]], "rotaties": {x: g["plan"][x]["rotatie"] for x in TEAMS},
-            "moe": {i: g["moe"].get(i, 0) for i in g["selectie"][t]}, "plannen": {x: g["plan"][x]["aanval"][:1] + g["plan"][x]["verd"][:1] for x in TEAMS}}
+            "moe": {i: g["moe"].get(i, 0) for i in g["selectie"][t]}, "zeven": zeven(g), "bod": g.get("bod", {}).get(t, {}), "eigenaar": bestuur.eigenaar(g, t) if zeven(g) else None, "opdracht": bestuur.stand_opdracht(g, t), "plannen": {x: g["plan"][x]["aanval"][:1] + g["plan"][x]["verd"][:1] for x in TEAMS}}
 
 
 def eigenschappen(g, p):
@@ -841,7 +843,7 @@ def vast():
     return {"manager": MANAGER, "teams": TEAMS, "stat": STAT, "bron": D["bron"], "fictief": D.get("fictief", False), "tot": D["tot"], "aanval": s(plannen.AANVAL), "verd": s(plannen.VERD),
             "tegen": {a: {v: round(x, 1) for v, x in r.items()} for a, r in plannen.TEGEN.items()}, "tempo": plannen.TEMPO, "rebound": plannen.REBOUND,
             "speeltijd": plannen.SPEELTIJD, "rotatie": plannen.ROTATIE, "doelen": ontwikkel.DOELEN, "training": s(ontwikkel.TRAINING), "routines": s(ontwikkel.ROUTINES),
-            "staf": s(ontwikkel.STAF), "koers": {k: v[0] for k, v in bestuur.KOERS.items()}, "koers_doel": {k: v[1] for k, v in bestuur.KOERS.items()}, "gunst": s(bestuur.GUNST), "gunstprijs": bestuur.PRIJS, "grootte": bestuur.GROOTTE, "divisies": {c: {d: [t for t in TEAMS if (TEAMS[t]["conf"], TEAMS[t]["div"]) == (c, d)] for d in dict.fromkeys(TEAMS[t]["div"] for t in TEAMS if TEAMS[t]["conf"] == c)} for c in ("Oost", "West")}, "startteams": bestuur.startteams(), "aanzien": bestuur.aanzien_start()}
+            "staf": s(ontwikkel.STAF), "koers": {k: v[0] for k, v in bestuur.KOERS.items()}, "koers_doel": {k: v[1] for k, v in bestuur.KOERS.items()}, "gunst": s(bestuur.GUNST), "gunstprijs": bestuur.PRIJS, "eigenaar": {k: [v[0], v[1]] for k, v in bestuur.EIGENAAR.items()}, "grootte": bestuur.GROOTTE, "divisies": {c: {d: [t for t in TEAMS if (TEAMS[t]["conf"], TEAMS[t]["div"]) == (c, d)] for d in dict.fromkeys(TEAMS[t]["div"] for t in TEAMS if TEAMS[t]["conf"] == c)} for c in ("Oost", "West")}, "startteams": bestuur.startteams(), "aanzien": bestuur.aanzien_start()}
 
 
 def _naar_vijf(g):

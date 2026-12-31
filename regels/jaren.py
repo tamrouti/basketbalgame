@@ -1,6 +1,6 @@
 """Wat er tussen de seizoenen gebeurt: bestuur, contracten, draft, vrije spelers en een nieuw seizoen."""
 import random
-from basis import D, MAXIMAAL, MINIMAAL, MINUTEN, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, seizoen, waarde
+from basis import D, MAXIMAAL, MINIMAAL, MINUTEN, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, seizoen, waarde, zeven
 import bestuur, ontwikkel
 from bestuur import KOERS, loopbaanscore, rondes, verwacht, zet_doelen
 from ontwikkel import groei, piek
@@ -138,6 +138,7 @@ def baan(g, t, nieuw):
     if nieuw not in g["ontslag"].get(t, []) + g["aanbod"].get(t, []) or nieuw in g["managers"]:
         raise Fout("Dat team zoekt geen manager.")
     zelf = t not in g["ontslag"]
+    g.get("bod", {}).pop(t, None)
     for i in list(g["aflopend"].pop(t, {})):         # wie nog geen contract had, is vrij
         _los(g, i)
     g["managers"][nieuw] = g["managers"].pop(t)
@@ -295,6 +296,9 @@ def _zomer(g):
     for t in g["managers"]:
         n = len(g["aflopend"][t])
         meld(g, f"De zomer begint. De salary cap is {g['plafond']:.0f} miljoen. " + (f"{n} van je spelers {'heeft' if n == 1 else 'hebben'} een nieuw contract nodig." if n else "Al je contracten lopen door."), "contract", t)
+    g["bod"] = {}
+    if zeven(g):
+        _bieden(g)
 
 
 def _los(g, i):
@@ -321,7 +325,8 @@ def vraagprijs(g, t, i, jaren=None, eigen=False):
         x *= .75
     if jaren:
         x *= 1 + .05 * abs(_wens(g, p) - jaren)      # korter of langer dan hij wil, kost extra
-    return max(minimum(g), round(x, 1))
+    b = g.get("bod", {}).get(t, {}).get(i) if eigen else None
+    return max(minimum(g), round(x, 1), b["loon"] if b else 0)
 
 
 def _teken(g, t, i, loon, jaren):
@@ -356,6 +361,7 @@ def teken(g, t, i, jaren=1):
         raise Fout(f"Dan kom je op {som:.0f} miljoen. Boven de salary cap van {g['plafond']:.0f} mag je alleen eigen spelers of spelers voor het minimumsalaris vastleggen.")
     if eigen:
         del g["aflopend"][t][i]
+        g.get("bod", {}).get(t, {}).pop(i, None)
     voor = verwacht(g) if g["fase"] == "seizoen" else None
     _teken(g, t, i, prijs, jaren)
     bestuur.roster_anders(g, [t], voor)
@@ -369,6 +375,7 @@ def laat_gaan(g, t, i):
     is_manager(g, t)
     if i in g["aflopend"].get(t, {}):
         del g["aflopend"][t][i]
+        g.get("bod", {}).get(t, {}).pop(i, None)
         _los(g, i)
     elif i in g["selectie"][t]:
         if g["fase"] not in ("zomer", "seizoen"):
@@ -406,6 +413,53 @@ def staf_regelt(g, m):
     _op_maat(g, m)
 
 
+def _bieden(g):
+    """Andere teams bieden op spelers van managers zonder contract. Evenaren kan tot het eind van de ronde."""
+    rng = random.Random(f"{g['zaad']}-{g['jaar']}-bod-{g['ronde']}")
+    beloofd = {}                                     # wat een team deze ronde al bood
+    for t in sorted(g["managers"]):
+        n = 0
+        for i in sorted(g["aflopend"].get(t, {}), key=lambda i: (-waarde(g["sp"][i]), i)):
+            p = g["sp"][i]
+            if n >= 3 or waarde(p) < -1.5 or rng.random() > (.65 if waarde(p) > 0 else .4):
+                continue
+            loon = round(vraagprijs(g, t, i, eigen=True) * rng.uniform(1.02, 1.2), 1)
+            kan = [x for x in TEAMS if x not in g["managers"] and len(g["selectie"][x]) < MAXIMAAL and loonsom(g, x) + beloofd.get(x, 0) + loon <= g["plafond"]]
+            if not kan:
+                continue
+            x = max(kan, key=lambda x: g["aanzien"][x] + rng.random() * 60)
+            beloofd[x] = beloofd.get(x, 0) + loon
+            g["bod"].setdefault(t, {})[i] = {"team": x, "loon": loon}
+            g["aflopend"][t][i]["loon"] = loon
+            n += 1
+            meld(g, f"De {TEAMS[x]['naam']} bieden {p['naam']} {str(loon).replace('.', ',')} miljoen. Leg hem deze ronde vast, anders vertrekt hij.", "contract", t)
+
+
+def _vertrek(g):
+    """Wie een bod had en niet is vastgelegd, tekent bij het andere team."""
+    for t, r in g.get("bod", {}).items():
+        for i, b in r.items():
+            x = b["team"]
+            if i not in g["aflopend"].get(t, {}) or x in g["managers"] or len(g["selectie"][x]) >= MAXIMAAL:
+                continue
+            del g["aflopend"][t][i]
+            _teken(g, x, i, b["loon"], _wens(g, g["sp"][i]))
+            g["doelen"].get(t, {}).pop(i, None)
+            meld(g, f"{g['sp'][i]['naam']} kiest voor het bod van de {TEAMS[x]['naam']} en vertrekt.", "contract", t)
+            if waarde(g["sp"][i]) > 2.5:
+                voor_anderen(g, t, f"{g['sp'][i]['naam']} tekent bij de {TEAMS[x]['naam']}.", "contract")
+    g["bod"] = {}
+
+
+def staf_houdt(g, m):
+    """Een manager die er niet is: de staf evenaart het bod op zijn betere spelers."""
+    for i in list(g.get("bod", {}).get(m, {})):
+        try:
+            teken(g, m, i, _wens(g, g["sp"][i]))
+        except Fout:
+            pass
+
+
 def markt_ronde(g):
     """Computerteams halen vrije spelers. Elke ronde zakken de prijzen, maar de besten zijn dan weg."""
     rng = random.Random(f"{g['zaad']}-{g['jaar']}-markt-{g['ronde']}")
@@ -437,8 +491,11 @@ def zomer(g, t):
         raise Fout("Het is geen zomer.")
     if g["ronde"] >= 4:
         raise Fout("De markt is gesloten. Begin het seizoen.")
+    _vertrek(g)
     markt_ronde(g)
     g["ronde"] += 1
+    if zeven(g) and g["ronde"] < 4:
+        _bieden(g)
 
 
 def aanvullen(g):

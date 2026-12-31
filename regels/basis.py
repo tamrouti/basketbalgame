@@ -18,6 +18,11 @@ def start(g):
     return datetime.date(g["jaar"], 10, 20)
 
 
+def zeven(g):
+    """De spelregels van versie 7 gelden in een lopend spel pas vanaf een nieuw seizoen."""
+    return g.get("regels", 0) >= 7
+
+
 def seizoen(j):
     return f"{j}-{str(j + 1)[2:]}"
 

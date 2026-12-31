@@ -1,5 +1,6 @@
 """Het bestuur: de afspraak voor het seizoen, vertrouwen, ultimatum, ontslag, en de naam die je als manager opbouwt."""
-from basis import D, MINUTEN, TEAMS, Fout, is_manager, leeftijd, meld, waarde
+from basis import D, MINUTEN, TEAMS, Fout, cijfer, is_manager, leeftijd, meld, waarde, zeven
+import random
 
 # koers: naam, zeges boven of onder wat bij je roster past, salarisgrens, stafpunten erbij, scouts erbij
 KOERS = {"winnen": ("Nu winnen", 5, 1.06, 2, 0), "meedoen": ("Meedoen", 0, 1, 0, 0), "opbouwen": ("Opbouwen", -7, .94, 0, 1)}
@@ -12,6 +13,12 @@ BUDGET = {1: .97, 2: .985, 3: 1, 4: 1.015, 5: 1.03}
 GUNST = {"budget": ("Extra budget", "Je hard cap gaat 5% omhoog tot het volgende oordeel."),
          "staf": ("Een extra stafpunt", "Je krijgt er een stafpunt bij tot het volgende oordeel."),
          "geduld": ("Een jaar geduld", "Je doel gaat 5 zeges omlaag. Je managerscore verandert daar niet door.")}
+# eigenaar: naam, wat hij is, hard cap, zeges erbij, hoe hard vertrouwen stijgt en daalt, en zijn opdracht voor drie jaar
+EIGENAAR = {"ambitieus": ("Ambitieus", "Geeft meer uit en verwacht meer.", 1.02, 2, 1, 1, "Haal binnen drie jaar de tweede ronde van de play-offs."),
+            "zuinig": ("Zuinig", "Let op het geld en verwacht minder.", .98, -2, 1, 1, "Haal binnen drie jaar 46 zeges met een payroll onder de salary cap."),
+            "geduldig": ("Geduldig", "Een slecht jaar kost je minder vertrouwen, een goed jaar levert minder op.", 1, 0, .8, .7, "Breng binnen drie jaar twee spelers onder de 25 naar cijfer 75."),
+            "ongeduldig": ("Ongeduldig", "Vertrouwen stijgt en daalt snel.", 1, 0, 1.25, 1.25, "Haal in drie jaar twee keer de play-offs.")}
+OPDRACHT = {"jaren": 3, "score": 15, "vertrouwen": 15, "reputatie": 5}
 EIS = 22                                         # na het eerste jaar wil het bestuur vooruitgang, bij een groot team meer dan bij een klein
 PRIJS = 12                                       # zoveel vertrouwen kost een gunst
 START = 12                                       # uit zoveel van de laagst aangeschreven teams mag een nieuwe manager kiezen
@@ -63,7 +70,50 @@ def grens(g, t, koers=None):
     b = g["bestuur"].get(t)
     if not b:
         return 1
-    return BUDGET[GROOTTE[t]] * KOERS[koers or b["koers"]][2] * (1.05 if b.get("gunst") == "budget" else 1)
+    return (EIGENAAR[eigenaar(g, t)][2] if zeven(g) else 1) * BUDGET[GROOTTE[t]] * KOERS[koers or b["koers"]][2] * (1.05 if b.get("gunst") == "budget" else 1)
+
+
+def eigenaar(g, t):
+    """Elk team heeft een eigenaar met een vast karakter; per spel anders."""
+    soort = list(EIGENAAR) * 8
+    random.Random(f"{g['zaad']}-eigenaar").shuffle(soort)
+    return soort[list(TEAMS).index(t)]
+
+
+def _gehaald(g, t):
+    """Telt dit seizoen mee voor de opdracht van de eigenaar?"""
+    e = eigenaar(g, t)
+    if e == "ambitieus":
+        return rondes(g, t) >= 2
+    if e == "zuinig":
+        return g["stand"][t]["w"] >= 46 and sum(g["sp"][i]["loon"] for i in g["selectie"][t]) + sum(b for b, _ in g["dood"].get(t, [])) <= g["plafond"]
+    if e == "geduldig":
+        return sum(leeftijd(g, g["sp"][i]) < 25 and cijfer(waarde(g["sp"][i])) >= 75 for i in g["selectie"][t]) >= 2
+    return rondes(g, t) >= 1
+
+
+def stand_opdracht(g, t):
+    o = (g["bestuur"].get(t) or {}).get("opdracht")
+    if not o or not zeven(g):
+        return None
+    return {"tekst": EIGENAAR[eigenaar(g, t)][6], "tot": o["van"] + OPDRACHT["jaren"] - 1, "tel": o["tel"], "klaar": bool(o.get("klaar")), "nodig": 2 if eigenaar(g, t) == "ongeduldig" else 1}
+
+
+def _opdracht(g, t):
+    """Na een seizoen. Geeft 1 als de opdracht is gehaald, -1 als de tijd om is, anders 0."""
+    b, o = g["bestuur"][t], stand_opdracht(g, t)
+    if not o:
+        return 0
+    uit = 0
+    if not o["klaar"]:
+        b["opdracht"]["tel"] += _gehaald(g, t)
+        uit = 1 if b["opdracht"]["tel"] >= o["nodig"] else -1 if g["jaar"] >= o["tot"] else 0
+        b["opdracht"]["klaar"] = uit > 0
+    if g["jaar"] >= o["tot"]:
+        b["opdracht"] = None                       # een opdracht per drie jaar; bij de start van het volgende seizoen komt er een nieuwe
+    if uit:
+        meld(g, f"Opdracht van de eigenaar {'gehaald' if uit > 0 else 'niet gehaald'}: {o['tekst'][0].lower() + o['tekst'][1:]}", "bestuur", t)
+    return uit
 
 
 def stafpunten(g, t):
@@ -99,6 +149,9 @@ def zet_doelen(g, *wie):
         b["start"] = b["start"] or [g["jaar"], past]
         jaren = max(0, g["jaar"] - b["start"][0])
         b.update(roster=past, verwacht=max(past, min(past + min(9, 3 * jaren), round(EIS + .2 * g["aanzien"][t] + 3 * min(jaren, 4)))), netto=0, plus=0)
+        if zeven(g):
+            b["verwacht"] = max(12, b["verwacht"] + EIGENAAR[eigenaar(g, t)][3])
+            b["opdracht"] = b.get("opdracht") or {"van": g["jaar"], "tel": 0}
         _doel(b)
 
 
@@ -204,11 +257,16 @@ def dag(g):
             voor = 82 * (s["w"] / n - b["zeges"] / 82)
             d = round(max(-10, min(7, .45 * voor)))
             oud = b["vertrouwen"]
+            d = _karakter(g, t, d)
             b["vertrouwen"] = max(0, min(100, oud + d))
             zin = "Het bestuur is tevreden" if d > 2 else "Het bestuur maakt zich zorgen" if d < -2 else "Het bestuur ziet dat je op schema ligt"
             meld(g, f"{zin}: {s['w']} zeges uit {n} wedstrijden, het doel is {b['zeges']} uit 82. Vertrouwen {oud} naar {b['vertrouwen']}.", "bestuur", t)
             if b["vertrouwen"] < 40 and not b["ultimatum"] and not b["gemist"]:
                 _ultimatum(g, t, 20)
+
+
+def _karakter(g, t, d):
+    return round(d * EIGENAAR[eigenaar(g, t)][4 if d > 0 else 5]) if zeven(g) else d
 
 
 def begin(g):
@@ -232,13 +290,14 @@ def oordeel(g, t):
     if b["koers"] == "opbouwen":
         jong = sum(g["stat"].get(i, {}).get("min", 0) for i in g["selectie"][t] if leeftijd(g, g["sp"][i]) < 25.5)
         d += 8 if jong > 82 * 240 * .38 else -8
-    oud = b["vertrouwen"]
-    b["vertrouwen"] = int(max(0, min(100, oud + max(-25, min(30, d)) - .15 * (oud - 55))))
+    oud, opdr = b["vertrouwen"], _opdracht(g, t)
+    d = _karakter(g, t, d)
+    b["vertrouwen"] = int(max(0, min(100, oud + max(-25, min(30, d)) - .15 * (oud - 55) + OPDRACHT["vertrouwen"] * opdr)))
     b["opbouw"] = b["opbouw"] + 1 if b["koers"] == "opbouwen" else 0
     x = {"jaar": g["jaar"], "team": t, "w": s["w"], "v": s["v"], "doel": b["zeges"], "verwacht": b["verwacht"], "par": par(g, t), "uitslag": uitslag, "vertrouwen": b["vertrouwen"], "nr": m.get("nr", 0),
-         "divisie": int(divisie(g, t)[0] == t), "rivaal": rivaalpunten(g, t)}
+         "divisie": int(divisie(g, t)[0] == t), "rivaal": rivaalpunten(g, t), "opdracht": int(opdr > 0)}
     oud_r = m.setdefault("reputatie", 25)
-    m["reputatie"] = int(max(5, min(100, oud_r + max(-10, min(14, round(.4 * (loopbaanscore({**x, "rivaal": 0}) - BASIS)))))))
+    m["reputatie"] = int(max(5, min(100, oud_r + max(-10, min(14, round(.4 * (loopbaanscore({**x, "rivaal": 0, "opdracht": 0}) - BASIS)))) + OPDRACHT["reputatie"] * opdr)))
     x["reputatie"] = m["reputatie"]
     meld(g, f"Het bestuur: {s['w']} zeges, afgesproken waren er {b['zeges']}. {uitslag}. Vertrouwen {oud} naar {b['vertrouwen']}, reputatie {oud_r} naar {m['reputatie']}.", "bestuur", t)
     x_weg = b["vertrouwen"] < 25 and b["gemist"]
@@ -284,7 +343,7 @@ def _par_bonus(p):
 def loopbaanscore(x):
     titel = x["uitslag"] == "Kampioen"
     p = x["par"] if "par" in x else x.get("verwacht", x.get("doel"))
-    return max(0, round(BASIS + x["w"] - p + BONUS[4 if titel else UITSLAG.index(x["uitslag"])] - _par_bonus(p) + (TITEL if titel else 0) + DIVISIE * x.get("divisie", 0))) + round(x.get("rivaal", 0))
+    return max(0, round(BASIS + x["w"] - p + BONUS[4 if titel else UITSLAG.index(x["uitslag"])] - _par_bonus(p) + (TITEL if titel else 0) + DIVISIE * x.get("divisie", 0))) + round(x.get("rivaal", 0)) + OPDRACHT["score"] * x.get("opdracht", 0)
 
 
 def lopend(g, t):
