@@ -431,7 +431,13 @@ def _ploeg(g, t, tegen, po, cache):
                  (plannen.SCHEMA_PO if po else plannen.SCHEMA)[pl["rotatie"]], pl["spil"], .008 * (ro.get("schieten", 0) / 100 - .17), 1 + .05 * (ro.get("kracht", 0) / 100 - .17), playoffs=po)
 
 
+def hersteltijd(g, t):
+    """Hoe lang een blessure duurt door de medische staf; 1 is gewoon."""
+    return (1 - .1 * (g["staf"][t]["medisch"] - 3)) * (1 - .2 * mensen.hulp(g, t, "medisch", "herstel"))
+
+
 def _duel(g, rng, a, b, po=False):
+    echt = live.volgt(g)
     cache = {}
     eigen = a in g["managers"] or b in g["managers"]
     for t in (a, b):                              # computerteams herstellen zelf hun opstelling
@@ -469,8 +475,11 @@ def _duel(g, rng, a, b, po=False):
             kans = (1 - .09 * (g["training"][t]["conditie"] - 2)) * (1 - .3 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 29) * .05) * (1 - .2 * mensen.hulp(g, t, "medisch", "voorkomen"))
             g["moe"][i] = round(min(100, g["moe"].get(i, 0) + .55 * max(0, st["min"] - 24) * (1 - .06 * (g["training"][t]["conditie"] - 2)) * (1 + (.06 * max(0, g["training"][t]["individu"] - 2) if zeven(g) else 0))
                                     * (1 - .15 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 30) * .04) * (1 - .1 * mensen.hulp(g, t, "medisch", "fris"))), 1)
-            if rng.random() < .0045 * st["min"] / 24 * kans * max(.6, 1 + .015 * (g["moe"][i] - plannen.NORMAAL)):
-                n = min(90, int(rng.expovariate(1 / 10) * (1 - .1 * (g["staf"][t]["medisch"] - 3)) * (1 - .2 * mensen.hulp(g, t, "medisch", "herstel"))) + 2)
+            kans *= max(.6, 1 + .015 * (g["moe"][i] - plannen.NORMAAL))
+            if echt:                              # gewone blessures komen uit het echt; alleen overbelasting komt er nog bij
+                kans = max(0, kans - 1)
+            if rng.random() < .0045 * st["min"] / 24 * kans and not (echt and i in g["blessure"]):
+                n = min(90, int(rng.expovariate(1 / 10) * hersteltijd(g, t)) + 2)
                 g["blessure"][i] = n
                 if n >= 10 and waarde(g["sp"][i]) > 4:
                     liga(g, f"{g['sp'][i]['naam']} ({TEAMS[q.code]['naam']}) is ongeveer {n} speeldagen geblesseerd.", "stand", q.code)
@@ -667,6 +676,7 @@ def speeldag(g):
     g["blessure"] = {i: n - 1 for i, n in g["blessure"].items() if n > 1}
     g["moe"] = {i: round(m * .93, 1) for i, m in g["moe"].items() if m > 1}
     if g["fase"] == "seizoen":
+        live.dag(g)
         g["vandaag"] = [_duel(g, rng, a, b) for a, b in g["schema"][g["dag"]]]
         g["dag"] += 1
         for t in g["managers"]:

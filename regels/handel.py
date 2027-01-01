@@ -1,7 +1,7 @@
 """De transfermarkt leeft: computerteams ruilen onderling en doen managers voorstellen. Vanaf de spelregels van versie 8."""
 import random
 from basis import TEAMS, acht, meld, waarde
-import jaren, spel
+import jaren, live, spel
 
 KOERS = {"winnen": "winnen", "meedoen": "midden", "opbouwen": "opbouwen"}
 GELDIG = 14                                      # zoveel speeldagen blijft een voorstel liggen
@@ -99,8 +99,9 @@ def ronde(g):
         return
     rng = random.Random(f"{g['zaad']}-{g['jaar']}-{g['fase']}-{g['dag']}-{g['ronde']}-handel")
     verw, druk = jaren.verwacht(g), g["fase"] == "zomer" or g["dag"] >= 84
+    echt = live.volgt(g)                         # dan ruilen de computerteams zoals in de echte NBA
     for _ in range(5 if druk else 2):
-        if rng.random() < (.85 if druk else .6) and _onderling(g, verw, rng):
+        if rng.random() < (.85 if druk else .6) and not echt and _onderling(g, verw, rng):
             verw = jaren.verwacht(g)
     for t in list(g["managers"]):
         if t not in g["ontslag"] and not any("tot" in v and v["aan"] == t for v in g["voorstel"]) and rng.random() < (.7 if druk else .45):

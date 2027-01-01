@@ -56,7 +56,7 @@ const WOORDEN = {
   },
   "Competitie": {
     eer: ["Eregalerij", "Voor spelers die in deze competitie MVP werden of jarenlang tot de top hoorden. Ze komen erin als ze stoppen."],
-    live: ["Live cijfers", "Elke dag komen er nieuwe cijfers uit de echte NBA. Je spel volgt de verandering: wordt iemand in het echt een punt beter, dan hier ook. Dat kan alleen in het seizoen dat ook echt gespeeld wordt."],
+    live: ["Live NBA", "Elke dag komt er nieuws uit de echte NBA. Je spel volgt de cijfers, en op de datum in je spel ook de echte blessures en trades van die dag. Speel je verder dan vandaag, dan neemt de simulatie het over. Salarissen en draft picks van echte trades zijn niet bekend en tellen niet mee. Het werkt alleen in het seizoen dat ook echt gespeeld wordt."],
   },
   "Bestuur": {
     vertrouwen: ["Vertrouwen", "Hoe tevreden het bestuur is, van 0 tot 100. Het verandert rond Kerst, voor de trade deadline en na de play-offs. Boven 75 mag je iets vragen, onder 40 krijg je een ultimatum. Ontslag volgt alleen onder 25 en na een gemist ultimatum."],
