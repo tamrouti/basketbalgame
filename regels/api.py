@@ -4,7 +4,7 @@ De NAS gebruikt dit via server.py, de deelversie rechtstreeks in de browser (dee
 """
 import json, os, re, time
 import bestuur
-import jaren, ontwikkel, spel, zoeker
+import jaren, live, mensen, ontwikkel, spel, zoeker
 
 MAP = os.environ.get("SPELLEN", os.path.join(os.path.dirname(os.path.abspath(__file__)), "spellen"))
 CACHE = {}
@@ -71,6 +71,10 @@ def doe(actie, b):
     g = laad(sid)
     t = b.get("team")
     uit = {}
+    if actie == "instap":
+        jaren.instap(g, t, str(b.get("naam") or "Manager")[:24], int(b.get("nr")))
+        bewaar(sid, g)
+        return {"spel": beeld(g, t)}
     ruil = [b.get(k, []) for k in ("geef", "krijg", "pgeef", "pkrijg")]
     if actie == "speel":
         uit = {"reden": spel.speel(g, t, b.get("tot", "verder"))}
@@ -86,6 +90,10 @@ def doe(actie, b):
         spel.zet_plan(g, t, b.get("plan"), b.get("volgorde"))
     elif actie == "zet":
         ontwikkel.zet(g, t, *(b.get(k) for k in ("training", "routines", "doelen", "scouts", "staf")))
+    elif actie == "hoofd":
+        mensen.neem_aan(g, t, b.get("rol"), b.get("n"))
+    elif actie == "live":
+        live.schakel(g, t, b.get("aan"))
     elif actie == "koers":
         jaren.zet_koers(g, t, b.get("koers"))
     elif actie == "gunst":
@@ -146,6 +154,9 @@ def lees(p, w):
         return {**spel.vast(), "let_op": zoeker.LET_OP}
     if p == "lijst":
         return lijst()
+    if p == "instap":
+        g = laad(w.get("id"))
+        return {"open": g["fase"] in ("seizoen", "zomer"), "fase": g["fase"], "seizoen": spel.seizoen(g["jaar"]), "teams": [{"team": t, "w": g["stand"][t]["w"], "v": g["stand"][t]["v"], "aanzien": round(g["aanzien"][t])} for t in bestuur.instapteams(g)]}
     if p not in ("spel", "speler", "duel"):
         raise spel.Fout("Onbekende vraag.")
     g = laad(w.get("id"))

@@ -295,7 +295,7 @@ def oordeel(g, t):
     b["vertrouwen"] = int(max(0, min(100, oud + max(-25, min(30, d)) - .15 * (oud - 55) + OPDRACHT["vertrouwen"] * opdr)))
     b["opbouw"] = b["opbouw"] + 1 if b["koers"] == "opbouwen" else 0
     x = {"jaar": g["jaar"], "team": t, "w": s["w"], "v": s["v"], "doel": b["zeges"], "verwacht": b["verwacht"], "par": par(g, t), "uitslag": uitslag, "vertrouwen": b["vertrouwen"], "nr": m.get("nr", 0),
-         "divisie": int(divisie(g, t)[0] == t), "rivaal": rivaalpunten(g, t), "opdracht": int(opdr > 0)}
+         "divisie": int(divisie(g, t)[0] == t), "rivaal": rivaalpunten(g, t), "opdracht": int(opdr > 0), **({"eerder": eerder(g, t)} if eerder(g, t) else {})}
     oud_r = m.setdefault("reputatie", 25)
     m["reputatie"] = int(max(5, min(100, oud_r + max(-10, min(14, round(.4 * (loopbaanscore({**x, "rivaal": 0, "opdracht": 0}) - BASIS)))) + OPDRACHT["reputatie"] * opdr)))
     x["reputatie"] = m["reputatie"]
@@ -321,12 +321,12 @@ def divisie(g, t):
 
 
 def onderling(g, t):
-    """Winst en verlies tegen elke andere manager, dit seizoen."""
-    uit = {}
+    """Winst en verlies tegen elke andere manager, dit seizoen. Wie halverwege instapte, telt mee vanaf die dag."""
+    uit, dag = {}, lambda x: (g["managers"][x].get("vanaf") or [0, 0, 0, 0])[3] if (g["managers"][x].get("vanaf") or [0])[0] == g["jaar"] else 0
     for d in g["duels"].values():
         if t in (d["thuis"], d["uit"]):
             x = d["uit"] if d["thuis"] == t else d["thuis"]
-            if x in g["managers"]:
+            if x in g["managers"] and d["dag"] >= max(dag(t), dag(x)):
                 uit.setdefault(x, [0, 0])[(d["s"][0] > d["s"][1]) != (d["thuis"] == t)] += 1
     return uit
 
@@ -340,17 +340,26 @@ def _par_bonus(p):
     return max(0, 1.15 * (p - 34))
 
 
+def eerder(g, t):
+    """Wie halverwege instapt, krijgt geen punten voor wat het team daarvoor al deed."""
+    v = g["managers"][t].get("vanaf")
+    if not v or v[0] != g["jaar"]:
+        return 0
+    n = v[1] + v[2]
+    return round(BASIS * n / 82 + v[1] - par(g, t) * n / 82, 1)
+
+
 def loopbaanscore(x):
     titel = x["uitslag"] == "Kampioen"
     p = x["par"] if "par" in x else x.get("verwacht", x.get("doel"))
-    return max(0, round(BASIS + x["w"] - p + BONUS[4 if titel else UITSLAG.index(x["uitslag"])] - _par_bonus(p) + (TITEL if titel else 0) + DIVISIE * x.get("divisie", 0))) + round(x.get("rivaal", 0)) + OPDRACHT["score"] * x.get("opdracht", 0)
+    return max(0, round(BASIS + x["w"] - x.get("eerder", 0) - p + BONUS[4 if titel else UITSLAG.index(x["uitslag"])] - _par_bonus(p) + (TITEL if titel else 0) + DIVISIE * x.get("divisie", 0))) + round(x.get("rivaal", 0)) + OPDRACHT["score"] * x.get("opdracht", 0)
 
 
 def lopend(g, t):
     """De score van dit seizoen tot nu toe. Play-offs tellen mee zodra ze begonnen zijn."""
     s, p = g["stand"][t], par(g, t)
     n = s["w"] + s["v"]
-    x = BASIS * n / 82 + s["w"] - p * n / 82
+    x = BASIS * n / 82 + s["w"] - p * n / 82 - eerder(g, t)
     if g["fase"] != "seizoen":
         x += BONUS[rondes(g, t)] - _par_bonus(p) + (TITEL if g["kampioen"] == t else 0) + DIVISIE * (divisie(g, t)[0] == t)
     return max(0, round(x)) + round(rivaalpunten(g, t))
@@ -369,6 +378,11 @@ def ontslagen(g, t):
     n = 4 + len(g["managers"])
     past = [x for x in vrij_ if g["aanzien"][x] <= r]
     return (past[-n:] if len(past) >= n else vrij_[:n])[::-1]
+
+
+def instapteams(g):
+    """Computerteams die iemand kan overnemen als de competitie al loopt: de kleinere, zoals bij de start."""
+    return sorted((x for x in TEAMS if x not in g["managers"]), key=lambda x: (g["aanzien"][x], x))[:START]
 
 
 def aanbod(g, t):

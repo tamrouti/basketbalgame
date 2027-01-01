@@ -1,0 +1,23 @@
+# Elke nacht de nieuwste spelerscijfers uitrekenen. Het resultaat staat los van de pagina op de tak "live".
+name: Live cijfers
+on:
+  schedule: [{cron: "20 13 * * *"}]
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: live
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 live/live.py "$RUNNER_TEMP/echt.json"
+      - name: Bewaar op de tak live
+        run: |
+          [ -f "$RUNNER_TEMP/echt.json" ] || exit 0
+          url=$(git remote get-url origin); auth=$(git config --get http.https://github.com/.extraheader)
+          mkdir "$RUNNER_TEMP/tak"; cd "$RUNNER_TEMP/tak"; cp ../echt.json .
+          git init -q -b live; git config http.https://github.com/.extraheader "$auth"
+          git add echt.json
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Cijfers bijgewerkt"
+          git push -qf "$url" live

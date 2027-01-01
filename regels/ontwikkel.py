@@ -5,7 +5,7 @@ hoe ver een speler nog groeit en hoe goed een systeem hem ligt. Scouten maakt da
 """
 import random
 from basis import LG, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, meld, ruis, uit_cijfers, waarde, zeven
-import bestuur
+import bestuur, mensen
 from plannen import AANVAL, VERD, aanleg, SAMENSPEL
 
 DOELEN = {"alles": "Alles een beetje", "schot": "Schot", "afmaken": "Afmaken onder de ring", "passen": "Passen en balbehandeling",
@@ -88,7 +88,8 @@ def _factor(g, t, p, lt):
     if lt < 24:
         op *= 1 + .35 * ro.get("jeugd", 0) / 100
     neer = (1 - .06 * (tr["conditie"] - 2.5)) * (1 - .25 * ro.get("herstel", 0) / 100)
-    return op, neer
+    jong, oud = mensen.groei(g, t, lt)
+    return op * jong * mensen.tevreden(g, t, p["id"], .1), neer * oud
 
 
 def ronde(g, deel, rng):
@@ -148,7 +149,7 @@ def week(g):
             for n in namen:
                 f = k.get(n, 10)
                 if n in pl[groep]:
-                    x = (1 + .75 * tr[groep]) * (1 + .25 * ro.get("video", 0) / 100) / len(pl[groep]) ** .7 * SAMENSPEL[pl["rotatie"]]
+                    x = (1 + .75 * tr[groep]) * (1 + .25 * ro.get("video", 0) / 100) / len(pl[groep]) ** .7 * SAMENSPEL[pl["rotatie"]] * (1 + .2 * mensen.hulp(g, t, "trainers", "systemen"))
                     top = INGESLEPEN[tr[groep]] if zeven(g) and t in g["managers"] and tr[groep] < 3 else 100
                     k[n] = round(min(top, f + x * (1 - f / 108)) if f <= top else max(top, f - 2.5), 2)
                 else:
@@ -167,7 +168,7 @@ def week(g):
             wie = list(g["lichting"]) if taak == "draft" else g["vrij"] if taak == "vrij" else g["selectie"].get(taak, [])
             wie = sorted(wie, key=lambda i: -waarde(g["sp"].get(i) or g["lichting"][i]))[:40]
             for i in wie:
-                _leer(g, t, i, .16 if taak == "draft" else .3 if taak in TEAMS else .12)
+                _leer(g, t, i, (.16 if taak == "draft" else .3 if taak in TEAMS else .12) * (1 + .4 * mensen.hulp(g, t, "scouts", taak if taak in ("draft", "vrij") else "teams")))
 
 
 def bekend(g, t, i):

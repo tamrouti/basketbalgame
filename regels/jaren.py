@@ -1,7 +1,7 @@
 """Wat er tussen de seizoenen gebeurt: bestuur, contracten, draft, vrije spelers en een nieuw seizoen."""
 import random
-from basis import D, MAXIMAAL, MINIMAAL, MINUTEN, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, seizoen, waarde, zeven
-import bestuur, ontwikkel
+from basis import D, MAXIMAAL, MINIMAAL, MINUTEN, RUW, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, seizoen, waarde, zeven, acht
+import archief, bestuur, handel, mensen, ontwikkel
 from bestuur import KOERS, loopbaanscore, rondes, verwacht, zet_doelen
 from ontwikkel import groei, piek
 
@@ -161,6 +161,37 @@ def baan(g, t, nieuw):
     meld(g, f"Je begint {"" if zelf else "opnieuw "}bij de {TEAMS[nieuw]['naam']}.", "bestuur", nieuw)
 
 
+def instap(g, t, naam, nr):
+    """Een nieuwe manager neemt een computerteam over in een lopende competitie."""
+    if any(m.get("nr", 0) == nr for m in g["managers"].values()):
+        raise Fout("Je doet al mee.")
+    if g["fase"] not in ("seizoen", "zomer"):
+        raise Fout("Tijdens de play-offs en de draft kan er niemand instappen. Wacht tot de zomer.")
+    if t not in bestuur.instapteams(g):
+        raise Fout("Dat team kun je niet overnemen.")
+    s, n = g["stand"][t], g["stand"][t]["w"] + g["stand"][t]["v"]
+    g["managers"][t] = {"naam": naam, "nr": nr, "reputatie": 25, **({"vanaf": [g["jaar"], s["w"], s["v"], g["dag"]]} if g["fase"] == "seizoen" and n else {})}
+    b = g["bestuur"][t] = bestuur.nieuw(60)
+    g["scouts"][t] = ["draft", "vrij", "vrij"][:g["staf"][t]["scouts"]]
+    g["staf_open"][t], g["plan"][t]["auto"] = g["fase"] == "zomer" or g["dag"] == 0, True
+    while sum(g["staf"][t].values()) > bestuur.STAFPUNTEN:
+        g["staf"][t][max(g["staf"][t], key=g["staf"][t].get)] -= 1
+    g["voorstel"] = [v for v in g["voorstel"] if t not in (v["van"], v["aan"])]
+    for m, r in g.get("bod", {}).items():             # een bod van een computerteam vervalt als een mens het overneemt
+        g["bod"][m] = {i: x for i, x in r.items() if x["team"] != t}
+    if g["fase"] == "zomer":
+        g["aflopend"][t] = {}
+        b["start"] = [g["jaar"] + 1, round(.85 * verwacht(g)[t] + 6)]
+    else:
+        zet_doelen(g, t)
+        if n:                                          # wat al gespeeld is, staat vast; het doel gaat over de rest
+            b["verwacht"] = b["roster"] = max(4, round(s["w"] + b["verwacht"] * (82 - n) / 82))
+            b["start"] = [g["jaar"], b["verwacht"]]
+            bestuur._doel(b)
+    voor_anderen(g, t, f"{naam} stapt in en neemt de {TEAMS[t]['naam']} over.", "manager")
+    meld(g, f"Welkom bij de {TEAMS[t]['naam']}. " + (f"Het bestuur verwacht dit seizoen {b['zeges']} zeges." if g["fase"] == "seizoen" else "De zomer is bezig: bouw aan je roster voor volgend seizoen."), "bestuur", t)
+
+
 def einde_seizoen(g, volgorde_teams):
     """Na de finale: oordeel, statistieken bijschrijven, afscheid, zomergroei en de draftvolgorde."""
     rng = random.Random(f"{g['zaad']}-{g['jaar']}-einde")
@@ -172,7 +203,7 @@ def einde_seizoen(g, volgorde_teams):
             p["mpg2"] = round(s["min"] / s["w"], 1)
     kandidaat = [i for i, s in g["stat"].items() if s["w"] > 50 and waar.get(i)]
     beste = max(kandidaat, key=lambda i: waarde(g["sp"][i]) * 2 + g["stat"][i]["pts"] / g["stat"][i]["w"] * .3 + g["stand"][waar[i]]["w"] * .12)
-    g["historie"].append({"jaar": g["jaar"], "kampioen": g["kampioen"], "mvp": [g["sp"][beste]["naam"], waar[beste]]})
+    g["historie"].append({"jaar": g["jaar"], "kampioen": g["kampioen"], "mvp": [g["sp"][beste]["naam"], waar[beste]], **archief.prijzen(g, kandidaat, waar, beste)})
     liga(g, f"MVP van {seizoen(g['jaar'])}: {g['sp'][beste]['naam']} ({TEAMS[waar[beste]]['naam']}).", "loopbaan")
     for t in list(g["managers"]):
         _oordeel(g, t)
@@ -195,6 +226,7 @@ def einde_seizoen(g, volgorde_teams):
                     meld(g, f"{p['naam']} ({int(lt)}) stopt met basketbal.", "", t if v <= 3 else None)
             else:
                 g["vrij"].remove(i)
+            archief.afscheid(g, p)
             del g["sp"][i]
     # draftvolgorde: loting om de eerste vier plekken tussen de teams zonder play-offs
     po = {t for s in g["series"][0] for t in (s["a"], s["b"])}
@@ -285,6 +317,10 @@ def _zomer(g):
             p = g["sp"][i]
             g["selectie"][t].remove(i)
             g["volgorde"][t].remove(i)
+            if t in g["managers"] and acht(g) and mensen.sfeer(g, t, i) < mensen.WEG:
+                _los(g, i)
+                meld(g, f"{p['naam']} is te ontevreden om bij te tekenen en vertrekt.", "contract", t)
+                continue
             if t in g["managers"]:
                 g["aflopend"][t][i] = {"loon": vraagprijs(g, t, i, eigen=True), "jaren": _wens(g, p)}
                 continue
@@ -323,6 +359,8 @@ def vraagprijs(g, t, i, jaren=None, eigen=False):
         x *= {1: 1.06, 2: .95, 3: .82}.get(g["ronde"], .82)
     elif g["fase"] != "zomer":
         x *= .75
+    if eigen:
+        x /= mensen.tevreden(g, t, i, .1)            # wie ontevreden is, vraagt meer
     if jaren:
         x *= 1 + .05 * abs(_wens(g, p) - jaren)      # korter of langer dan hij wil, kost extra
     b = g.get("bod", {}).get(t, {}).get(i) if eigen else None
@@ -493,6 +531,8 @@ def zomer(g, t):
         raise Fout("De markt is gesloten. Begin het seizoen.")
     _vertrek(g)
     markt_ronde(g)
+    handel.opruimen(g, True)
+    handel.ronde(g)
     g["ronde"] += 1
     if zeven(g) and g["ronde"] < 4:
         _bieden(g)

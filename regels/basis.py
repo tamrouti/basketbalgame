@@ -23,6 +23,11 @@ def zeven(g):
     return g.get("regels", 0) >= 7
 
 
+def acht(g):
+    """Idem voor versie 8: transfermarkt, tevredenheid en staf met een naam."""
+    return g.get("regels", 0) >= 8
+
+
 def seizoen(j):
     return f"{j}-{str(j + 1)[2:]}"
 

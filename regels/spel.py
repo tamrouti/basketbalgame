@@ -4,10 +4,10 @@ Voorbereid op samen spelen: `managers` kan meer teams bevatten, elke handeling n
 en een speeldag gaat pas door als alle managers klaar zijn.
 """
 import datetime, random
-from basis import (D, LG, MAXIMAAL, MINIMAAL, MINUTEN, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, posities, seizoen, zeven,
+from basis import (D, LG, MAXIMAAL, MINIMAAL, MINUTEN, TEAMS, Fout, cijfer, is_manager, leeftijd, liga, meld, posities, seizoen, zeven, acht,
                    start, ruis, waarde)
 import bestuur
-import jaren, ontwikkel, plannen
+import archief, handel, jaren, live, mensen, ontwikkel, plannen
 from motor import STAT, Ploeg, Wedstrijd
 from ontwikkel import piek
 
@@ -72,16 +72,17 @@ def nieuw(team, naam=MANAGER, zaad=None, samen=None):
     if any(t not in TEAMS for t in managers):
         raise Fout("Dat team bestaat niet.")
     zaad = zaad or random.randrange(1 << 30)
-    sel = {t: [] for t in TEAMS}
-    for s in sorted(D["spelers"], key=lambda s: -(s["off"] + s["def"] + .12 * s["mpg2"])):
+    rij, sel = live.spelers(), {t: [] for t in TEAMS}
+    for s in sorted(rij, key=lambda s: -(s["off"] + s["def"] + .12 * s["mpg2"])):
         if len(sel[s["team"]]) < MAXIMAAL:
             sel[s["team"]].append(s["id"])
     bezet = {i for v in sel.values() for i in v}
     g = {"zaad": zaad, "dag": 0, "fase": "seizoen", "managers": managers, "klaar": [], "ontslag": {}, "voorstel": [], "staf_draft": [],
-         "selectie": sel, "vrij": [s["id"] for s in D["spelers"] if s["id"] not in bezet], "volgorde": {},
+         "selectie": sel, "vrij": [s["id"] for s in rij if s["id"] not in bezet], "volgorde": {},
          "schema": _schema(random.Random(zaad)), "stand": _lege_stand(), "stat": {}, "blessure": {}, "duels": {}, "vandaag": [],
-         "nieuws": [], "series": [], "ronde": 0, "kampioen": None, "verslag": {}, "regels": 7}
-    opzetten(g)
+         "nieuws": [], "series": [], "ronde": 0, "kampioen": None, "verslag": {}, "regels": 8}
+    opzetten(g, rij)
+    live.begin(g, rij)
     for t in managers:
         meld(g, f"Welkom bij de {TEAMS[t]['naam']}. Kies je koers, je speelplan en je training, en speel dan verder.", "", t)
     return g
@@ -91,7 +92,7 @@ def _lege_stand():
     return {t: {"w": 0, "v": 0, "voor": 0, "tegen": 0, "reeks": 0} for t in TEAMS}
 
 
-def opzetten(g):
+def opzetten(g, rij=D["spelers"]):
     """Alles wat bij meerdere jaren hoort. Werkt ook op een lopend spel uit de eerste versie."""
     rng = random.Random(f"{g['zaad']}-opzet")
     g.update(versie=5, moe={}, jaar=2026, plafond=jaren.PLAFOND, aflopend={}, dood={}, historie=[], loopbaan=[], draft=[], ontslag={},
@@ -106,7 +107,7 @@ def opzetten(g):
         n.setdefault("jaar", 2026)
         n.setdefault("soort", "")
     g["gewoonte"] = {t: list(r) for t, r in g["routine"].items()}
-    g["sp"] = {s["id"]: {**{k: v for k, v in s.items() if k not in ("team", "laatst", "mpg", "gp", "pts")}, "loop": [], "herkomst": None} for s in D["spelers"]}
+    g["sp"] = {s["id"]: {**{k: v for k, v in s.items() if k not in ("team", "laatst", "mpg", "gp", "pts")}, "loop": [], "herkomst": None} for s in rij}
     jaren.talent(g, rng)
     jaren.eerste_contracten(g, rng)
     g["picks"] = [[2027 + j, r, t, t] for j in range(3) for r in (1, 2) for t in TEAMS]
@@ -302,7 +303,8 @@ def peil(g, t, ander, geef, krijg, pgeef=(), pkrijg=()):
 
 def toets_ruil(g, t, ander, geef, krijg, pgeef=(), pkrijg=()):
     """Mag deze trade volgens de regels? Geeft de draft picks op naam terug."""
-    is_manager(g, t)
+    if t in g["managers"]:
+        is_manager(g, t)
     if ander not in TEAMS or ander == t:
         raise Fout("Kies een ander team.")
     if g["fase"] == "playoffs" or (g["fase"] == "seizoen" and g["dag"] > DEADLINE):
@@ -341,6 +343,7 @@ def beoordeel_ruil(g, t, ander, geef, krijg, pgeef=(), pkrijg=()):
 
 
 def ruil(g, t, ander, geef, krijg, pgeef=(), pkrijg=()):
+    is_manager(g, t)
     ok, tekst = beoordeel_ruil(g, t, ander, geef, krijg, pgeef, pkrijg)
     if ok and ander in g["managers"]:                 # een mens beslist zelf: het wordt een voorstel
         if ander in g["ontslag"]:
@@ -374,7 +377,7 @@ def antwoord(g, t, nummer, ja):
             raise Fout("De ander moet dit voorstel aannemen.")
         toets_ruil(g, v["van"], t, v["geef"], v["krijg"], v["pgeef"], v["pkrijg"])
         _wissel(g, v["van"], t, v["geef"], v["krijg"], v["pgeef"], v["pkrijg"])
-    elif t == v["aan"]:
+    elif t == v["aan"] and v["van"] in g["managers"]:
         meld(g, f"{g['managers'][t]['naam']} wijst je trade af.", "ruil", v["van"])
     g["voorstel"] = [x for x in g["voorstel"] if x is not v]
 
@@ -450,6 +453,7 @@ def _duel(g, rng, a, b, po=False):
                 liga(g, f"De {TEAMS[t]['naam']} winnen {s['reeks']} wedstrijden op rij.", "stand")
             elif s["reeks"] in (-10, -15, -20):
                 liga(g, f"De {TEAMS[t]['naam']} verliezen {-s['reeks']} wedstrijden op rij.", "stand")
+    archief.wedstrijd(g, [(q.code, q.punten, q.stat) for q in w.p])
     for q in w.p:
         for i, st in q.stat.items():
             if st["min"] <= 0:
@@ -462,11 +466,11 @@ def _duel(g, rng, a, b, po=False):
             t, lt = q.code, leeftijd(g, g["sp"][i])
             if st["pts"] >= 47:
                 liga(g, f"{g['sp'][i]['naam']} scoort {st['pts']} punten voor de {TEAMS[t]['naam']} tegen de {TEAMS[b if t == a else a]['naam']}.", "topspelers")
-            kans = (1 - .09 * (g["training"][t]["conditie"] - 2)) * (1 - .3 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 29) * .05)
+            kans = (1 - .09 * (g["training"][t]["conditie"] - 2)) * (1 - .3 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 29) * .05) * (1 - .2 * mensen.hulp(g, t, "medisch", "voorkomen"))
             g["moe"][i] = round(min(100, g["moe"].get(i, 0) + .55 * max(0, st["min"] - 24) * (1 - .06 * (g["training"][t]["conditie"] - 2)) * (1 + (.06 * max(0, g["training"][t]["individu"] - 2) if zeven(g) else 0))
-                                    * (1 - .15 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 30) * .04)), 1)
+                                    * (1 - .15 * g["routine"][t].get("herstel", 0) / 100) * (1 + max(0, lt - 30) * .04) * (1 - .1 * mensen.hulp(g, t, "medisch", "fris"))), 1)
             if rng.random() < .0045 * st["min"] / 24 * kans * max(.6, 1 + .015 * (g["moe"][i] - plannen.NORMAAL)):
-                n = min(90, int(rng.expovariate(1 / 10) * (1 - .1 * (g["staf"][t]["medisch"] - 3))) + 2)
+                n = min(90, int(rng.expovariate(1 / 10) * (1 - .1 * (g["staf"][t]["medisch"] - 3)) * (1 - .2 * mensen.hulp(g, t, "medisch", "herstel"))) + 2)
                 g["blessure"][i] = n
                 if n >= 10 and waarde(g["sp"][i]) > 4:
                     liga(g, f"{g['sp'][i]['naam']} ({TEAMS[q.code]['naam']}) is ongeveer {n} speeldagen geblesseerd.", "stand", q.code)
@@ -491,6 +495,7 @@ def ranglijst(g, conf=None):
 
 
 def _start_playoffs(g):
+    handel.opruimen(g, True)
     g["fase"], g["ronde"] = "playoffs", 1
     g["blessure"] = {i: n for i, n in g["blessure"].items() if n > 5}
     g["series"] = [[{"a": r[x], "b": r[y], "w": [0, 0], "conf": c, "sa": x + 1, "sb": y + 1} for x, y in ((0, 7), (3, 4), (2, 5), (1, 6))]
@@ -627,7 +632,7 @@ def begin_seizoen(g, t):
     rng = random.Random(f"{g['zaad']}-{g['jaar']}")
     g.update(dag=0, fase="seizoen", ronde=0, klaar=[], aflopend={}, stand=_lege_stand(), stat={}, blessure={}, duels={}, vandaag=[], series=[],
              moe={}, kampioen=None, verslag={}, voorstel=[], tot={}, schema=_schema(rng), draft=[], lichting=jaren.lichting(g, rng))
-    g["regels"], g["bod"] = 7, {}
+    g["regels"], g["bod"], g["geruild"], g["echt"] = 8, {}, [], None
     g["picks"] += [[g["jaar"] + 3, r, x, x] for r in (1, 2) for x in TEAMS]
     for x in TEAMS:
         nieuw_ = [i for i in g["selectie"][x] if not g["sp"][i]["loop"] or g["sp"][i]["loop"][-1][1] != x]
@@ -649,6 +654,7 @@ def begin_seizoen(g, t):
                     g["routine"][x].setdefault(q, 0)
     plannen.kies_rotaties(g)
     _plangemiddelde(g)
+    mensen.seizoen(g)
     bestuur.begin(g)
 
 
@@ -668,6 +674,9 @@ def speeldag(g):
         bestuur.dag(g)
         if g["dag"] % 7 == 0:
             ontwikkel.week(g)
+            mensen.week(g)
+            handel.opruimen(g)
+            handel.ronde(g)
             _plangemiddelde(g)
         if g["dag"] in RONDEN:
             ontwikkel.ronde(g, RONDEN[g["dag"]], rng)
@@ -694,10 +703,11 @@ def speel(g, t, tot="verder", op=None):
         raise Fout("Er zijn nu geen wedstrijden.")
     if not iedereen_klaar(g, t, op):
         return ""
+    live.bij(g)
     n, fase, ronde, begin = 0, g["fase"], g["ronde"], len(g["duels"])
     kern = {i for m in g["managers"] for i in g["volgorde"][m][:3]}
     while g["fase"] == fase and n < {"duel": 14, "week": 7}.get(tot, 400):
-        ziek = set(g["blessure"])
+        ziek, aanbod = set(g["blessure"]), {v["id"] for v in g["voorstel"]}
         speeldag(g)
         n += 1
         if tot == "duel" and len(g["duels"]) > begin:
@@ -707,6 +717,9 @@ def speel(g, t, tot="verder", op=None):
         zwaar = len(g["managers"]) == 1 and [i for i in g["blessure"] if i in kern and i not in ziek and g["blessure"][i] >= 15]
         if zwaar:
             return f"{g['sp'][zwaar[0]]['naam']} is langer geblesseerd."
+        nieuw_ = [v for v in g["voorstel"] if v["id"] not in aanbod]
+        if len(g["managers"]) == 1 and nieuw_:
+            return f"De {TEAMS[nieuw_[0]['van']]['naam']} stellen een trade voor."
         if g["fase"] == "seizoen" and g["dag"] in (31, bestuur.KERST):
             return "Het bestuur stelt een ultimatum." if g["dag"] == bestuur.KERST and any(b["ultimatum"] for b in g["bestuur"].values()) else "Oordeel van het bestuur, en een ontwikkelverslag." if g["dag"] == bestuur.KERST else "Je trainers hebben een ontwikkelverslag."
         if g["fase"] == "seizoen" and g["dag"] == DEADLINE - 4:
@@ -786,7 +799,7 @@ def beeld(g, t):
     pub.update(tussenstand=jaren.tussenstand(g), verwacht=g["bestuur"][t]["verwacht"] if g["bestuur"].get(t) else 0)
     keus = [x for x in g["ontslag"].get(t, []) if x not in g["managers"]][:4]
     pub.update(ontslag={"van": t, "keus": keus} if t in g["ontslag"] else None, klaar=g["klaar"], moment=moment(g), nr=ik,
-               voorstel=[{**v, "fout": _voorstelfout(g, v)} for v in g["voorstel"] if t in (v["van"], v["aan"])], staf_draft=t in g.get("staf_draft", []))
+               voorstel=[{**v, "fout": _voorstelfout(g, v), **({"zeges": zeges_erbij(g, t, v["krijg"], v["geef"])} if t == v["aan"] else {})} for v in g["voorstel"] if t in (v["van"], v["aan"])], staf_draft=t in g.get("staf_draft", []))
     p = plannen.past(g, t)
     zicht = {n: round(p[n] + ruis(g["zaad"], t, n, "plan") * .5 * (1 - g["kennis"][t].get(n, 10) / 100), 1) for n in (*plannen.AANVAL, *plannen.VERD)}
     open_ = g["fase"] in ("zomer", "seizoen")
@@ -809,7 +822,7 @@ def beeld(g, t):
             "komend": volgende_duels(g, t), "halte": halte(g, t), "oost": ranglijst(g, "Oost"), "west": ranglijst(g, "West"),
             "gespeeld": [{k: d[k] for k in ("nr", "thuis", "uit", "s", "dag", "po")} for d in list(g["duels"].values())[::-1] if not samen or t in (d["thuis"], d["uit"])],
             "minuten": (plannen.SCHEMA_PO if g["fase"] == "playoffs" else plannen.SCHEMA)[g["plan"][t]["rotatie"]], "rotaties": {x: g["plan"][x]["rotatie"] for x in TEAMS},
-            "moe": {i: g["moe"].get(i, 0) for i in g["selectie"][t]}, "zeven": zeven(g), "bod": g.get("bod", {}).get(t, {}), "eigenaar": bestuur.eigenaar(g, t) if zeven(g) else None, "opdracht": bestuur.stand_opdracht(g, t), "plannen": {x: g["plan"][x]["aanval"][:1] + g["plan"][x]["verd"][:1] for x in TEAMS}}
+            "moe": {i: g["moe"].get(i, 0) for i in g["selectie"][t]}, "zeven": zeven(g), "acht": acht(g), **mensen.beeld(g, t), "archief": archief.beeld(g), "live": live.beeld(g), "bod": g.get("bod", {}).get(t, {}), "eigenaar": bestuur.eigenaar(g, t) if zeven(g) else None, "opdracht": bestuur.stand_opdracht(g, t), "plannen": {x: g["plan"][x]["aanval"][:1] + g["plan"][x]["verd"][:1] for x in TEAMS}}
 
 
 def eigenschappen(g, p):
@@ -840,7 +853,7 @@ def speler(g, t, i):
 def vast():
     """Gegevens die niet veranderen."""
     s = lambda d: {k: [v[0], v[1]] for k, v in d.items()}
-    return {"manager": MANAGER, "teams": TEAMS, "stat": STAT, "bron": D["bron"], "fictief": D.get("fictief", False), "tot": D["tot"], "aanval": s(plannen.AANVAL), "verd": s(plannen.VERD),
+    return {"manager": MANAGER, "teams": TEAMS, "stat": STAT, "bron": D["bron"], "fictief": D.get("fictief", False), "tot": live.tot(), "records": archief.RECORDS, "hoofd": {k: [v[0], {a: list(b) for a, b in v[1].items()}] for k, v in mensen.STAF.items()}, "aanval": s(plannen.AANVAL), "verd": s(plannen.VERD),
             "tegen": {a: {v: round(x, 1) for v, x in r.items()} for a, r in plannen.TEGEN.items()}, "tempo": plannen.TEMPO, "rebound": plannen.REBOUND,
             "speeltijd": plannen.SPEELTIJD, "rotatie": plannen.ROTATIE, "doelen": ontwikkel.DOELEN, "training": s(ontwikkel.TRAINING), "routines": s(ontwikkel.ROUTINES),
             "staf": s(ontwikkel.STAF), "koers": {k: v[0] for k, v in bestuur.KOERS.items()}, "koers_doel": {k: v[1] for k, v in bestuur.KOERS.items()}, "gunst": s(bestuur.GUNST), "gunstprijs": bestuur.PRIJS, "eigenaar": {k: [v[0], v[1]] for k, v in bestuur.EIGENAAR.items()}, "grootte": bestuur.GROOTTE, "divisies": {c: {d: [t for t in TEAMS if (TEAMS[t]["conf"], TEAMS[t]["div"]) == (c, d)] for d in dict.fromkeys(TEAMS[t]["div"] for t in TEAMS if TEAMS[t]["conf"] == c)} for c in ("Oost", "West")}, "startteams": bestuur.startteams(), "aanzien": bestuur.aanzien_start()}
